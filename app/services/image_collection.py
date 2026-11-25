@@ -76,11 +76,27 @@ class ImageCollectionService:
         name = name.strip()
         if not name or len(name) > 120 or any(ord(character) < 32 for character in name):
             raise CollectionError("invalid_name", "物体名称需要为 1–120 个字符，且不含控制字符。")
+        photo_count = len(images)
+        frame_count = 0
         if video is not None:
-            # Photos and a video sweep describe the same object: use both.
-            images = [*images, *self._frames_from_video(video, video_filename)]
-        if not images or len(images) > self.settings.max_files:
-            raise CollectionError("invalid_images", f"请选择 1–{self.settings.max_files} 张图片。")
+            budget = self.settings.max_files - photo_count
+            if budget <= 0:
+                raise CollectionError(
+                    "too_many_images",
+                    f"照片已达上限：已选 {photo_count} 张，上限 {self.settings.max_files} 张，无法再加入视频帧。"
+                    "请减少照片，或调高 DIGITIZER_MAX_FILES 后重启服务。",
+                )
+            frames = self._frames_from_video(video, video_filename, budget)
+            frame_count = len(frames)
+            images = [*images, *frames]
+        if not images:
+            raise CollectionError("invalid_images", "没有可用素材：请至少提供一张照片或一段视频。")
+        if len(images) > self.settings.max_files:
+            raise CollectionError(
+                "too_many_images",
+                f"照片太多：已选 {len(images)} 张，上限 {self.settings.max_files} 张。"
+                "请减少照片，或调高 DIGITIZER_MAX_FILES 后重启服务。",
+            )
         if any(not isinstance(image, ImageInput) or not isinstance(image.filename, str)
                or not callable(getattr(image.stream, "read", None)) for image in images):
             raise CollectionError("invalid_images", "图片输入需要包含文件名和可读取的二进制流。")
@@ -148,7 +164,7 @@ class ImageCollectionService:
         profile, _ = self.storage.read_profile(UUID(str(object_id)))
         return profile
 
-    def _frames_from_video(self, video: BinaryIO, filename: str) -> list[ImageInput]:
+    def _frames_from_video(self, video: BinaryIO, filename: str, max_frames: int) -> list[ImageInput]:
         """Decode one sweep into evenly spaced JPEG frames, then reuse the image path."""
         try:
             from app.services.video_frames import VideoFrameError, extract_frames
@@ -186,7 +202,7 @@ class ImageCollectionService:
             try:
                 frames = extract_frames(
                     path,
-                    max_frames=min(self.settings.video_max_frames, self.settings.max_files),
+                    max_frames=min(self.settings.video_max_frames, max_frames),
                     max_seconds=self.settings.video_max_seconds,
                     max_pixels=self.settings.max_image_pixels,
                     fps=self.settings.video_fps,

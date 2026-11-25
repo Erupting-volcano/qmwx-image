@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const limits = { maxFiles: 20, maxFileBytes: 15 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 };
+  const limits = { maxFiles: 20, maxFileBytes: 15 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024, videoFps: 1.5, videoMaxFrames: 30, videoMaxSeconds: 120 };
   const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
   const ALLOWED_EXTENSION = /\.(jpe?g|png|webp)$/i;
   const elements = Object.fromEntries([
@@ -50,7 +50,7 @@
       const response = await fetch("/api/v1/config", { headers: { Accept: "application/json" } });
       if (!response.ok) return;
       const config = await response.json();
-      for (const [field, key] of [["max_files", "maxFiles"], ["max_image_bytes", "maxFileBytes"], ["max_total_bytes", "maxTotalBytes"]]) {
+      for (const [field, key] of [["max_files", "maxFiles"], ["max_image_bytes", "maxFileBytes"], ["max_total_bytes", "maxTotalBytes"], ["video_fps", "videoFps"], ["video_max_frames", "videoMaxFrames"], ["video_max_seconds", "videoMaxSeconds"]]) {
         if (Number.isSafeInteger(config[field]) && config[field] > 0) limits[key] = config[field];
       }
       elements["drop-description"].textContent = `JPEG、PNG、WebP · 单张最多 ${formatLimit(limits.maxFileBytes)}`;

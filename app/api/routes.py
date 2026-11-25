@@ -97,6 +97,9 @@ def public_config(request: Request) -> dict:
                     "model_version": None, "status": "unavailable", "reason": str(exc), "capabilities": {}}
     return {"max_files": settings.max_files, "max_image_bytes": settings.max_image_bytes,
             "max_total_bytes": settings.max_total_bytes, "max_image_pixels": settings.max_image_pixels,
+            "video_enabled": True,
+            "video_fps": settings.video_fps, "video_max_frames": settings.video_max_frames,
+            "video_max_seconds": settings.video_max_seconds,
             "segmentation_enabled": settings.segmentation_enabled,
             "segmentation_prompt_type": "box", "segmentation_model": selected["model_name"],
             "segmentation_backend": settings.segmentation_backend,
@@ -162,7 +165,9 @@ async def create_object(request: Request) -> dict:
     except MultiPartException as exc:
         if exc.message == BODY_LIMIT_MARKER:
             raise api_error(413, "upload_too_large", "上传请求超过总大小限制。") from exc
-        raise api_error(422, "invalid_upload_form", "上传表单无效、字段过多或图片数量超过限制。") from exc
+        raise api_error(422, "invalid_upload_form",
+                        f"上传表单无效或文件过多：照片与视频合计最多 {settings.max_files} 个文件，"
+                        "且只有一个视频。") from exc
     try:
         names = form.getlist("name")
         uploads = form.getlist("images")
@@ -174,7 +179,7 @@ async def create_object(request: Request) -> dict:
         if len(videos) > 1 or any(not isinstance(item, UploadFile) for item in videos):
             raise api_error(422, "invalid_video", "最多上传一个视频文件。")
         if any(not isinstance(upload, UploadFile) for upload in uploads):
-            raise api_error(422, "invalid_images", f"请选择 1–{settings.max_files} 张图片。")
+            raise api_error(422, "invalid_images", "图片字段无效，请重新选择照片。")
         if not uploads and not videos:
             raise api_error(422, "invalid_images", "请至少提供照片或一段视频。")
         boxes = _parse_segmentation_boxes(form.getlist("segmentation_boxes"), len(uploads))

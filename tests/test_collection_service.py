@@ -60,7 +60,7 @@ def test_direct_collection_enforces_limits_without_request_parser(settings, png_
     streams = [BytesIO(png_bytes) for _ in range(2 if limit in {"max_total_bytes", "max_files"} else 1)]
     with pytest.raises(CollectionError) as rejected:
         ImageCollectionService(settings).collect("限制检查", [ImageInput("front.png", stream) for stream in streams])
-    expected = "invalid_images" if limit == "max_files" else "upload_too_large" if limit == "max_total_bytes" else "image_too_large"
+    expected = "too_many_images" if limit == "max_files" else "upload_too_large" if limit == "max_total_bytes" else "image_too_large"
     assert rejected.value.code == expected
     assert rejected.value.status_code == (422 if limit == "max_files" else 413)
     assert all(not stream.closed for stream in streams)

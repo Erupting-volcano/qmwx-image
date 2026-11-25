@@ -772,24 +772,11 @@
     elements["profile-name"].focus({ preventScroll: true });
   }
 
-  elements["image-input"].addEventListener("change", (event) => {
-    if ((event.target.files || []).length) {
-      selectedVideo = null;
-      elements["video-input"].value = "";
-      elements["video-summary"].textContent = "未选择";
-    }
-    return addFiles(event.target.files);
-  });
+  elements["image-input"].addEventListener("change", (event) => addFiles(event.target.files));
   elements["video-input"].addEventListener("change", (event) => {
     const file = (event.target.files || [])[0] || null;
     selectedVideo = file;
     elements["video-summary"].textContent = file ? `${file.name} · ${formatBytes(file.size)}` : "未选择";
-    if (file && selectedFiles.length) {
-      selectedFiles.forEach((entry) => { if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl); });
-      selectedFiles = [];
-      elements["image-input"].value = "";
-      renderFiles();
-    }
   });
   elements["start-reconstruction"].addEventListener("click", startReconstruction);
   elements["clear-files"].addEventListener("click", () => {

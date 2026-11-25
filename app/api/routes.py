@@ -173,10 +173,10 @@ async def create_object(request: Request) -> dict:
             raise api_error(422, "invalid_name", "请填写一个物体名称。")
         if len(videos) > 1 or any(not isinstance(item, UploadFile) for item in videos):
             raise api_error(422, "invalid_video", "最多上传一个视频文件。")
-        if videos and uploads:
-            raise api_error(422, "invalid_input", "请二选一：上传照片，或上传一段视频。")
-        if not videos and any(not isinstance(upload, UploadFile) for upload in uploads):
+        if any(not isinstance(upload, UploadFile) for upload in uploads):
             raise api_error(422, "invalid_images", f"请选择 1–{settings.max_files} 张图片。")
+        if not uploads and not videos:
+            raise api_error(422, "invalid_images", "请至少提供照片或一段视频。")
         boxes = _parse_segmentation_boxes(form.getlist("segmentation_boxes"), len(uploads))
         images = [ImageInput(upload.filename or "image", upload.file, box) for upload, box in zip(uploads, boxes)]
         try:

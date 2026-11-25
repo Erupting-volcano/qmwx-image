@@ -77,9 +77,8 @@ class ImageCollectionService:
         if not name or len(name) > 120 or any(ord(character) < 32 for character in name):
             raise CollectionError("invalid_name", "物体名称需要为 1–120 个字符，且不含控制字符。")
         if video is not None:
-            if images:
-                raise CollectionError("invalid_input", "请二选一：上传照片，或上传一段视频。")
-            images = self._frames_from_video(video, video_filename)
+            # Photos and a video sweep describe the same object: use both.
+            images = [*images, *self._frames_from_video(video, video_filename)]
         if not images or len(images) > self.settings.max_files:
             raise CollectionError("invalid_images", f"请选择 1–{self.settings.max_files} 张图片。")
         if any(not isinstance(image, ImageInput) or not isinstance(image.filename, str)

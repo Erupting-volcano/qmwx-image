@@ -49,7 +49,7 @@
                 <p class="field-hint" id="name-hint">一个方便你之后查找的名字，最多 120 个字符。</p>
               </div>
 
-              <div class="photos-heading"><label for="image-input">物体照片 <span class="required-label">必填</span></label><span id="selection-summary">尚未选择</span></div>
+              <div class="photos-heading"><label for="image-input">物体照片（可选）</label><span id="selection-summary">尚未选择</span></div>
               <div id="drop-zone" class="drop-zone">
                 <span class="upload-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
                 <p class="drop-title">拖入照片，或点击选择</p>
@@ -58,9 +58,9 @@
                 <input id="image-input" name="images" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple aria-describedby="upload-hint" />
               </div>
               <p id="upload-hint" class="field-hint upload-hint">最多 20 张，合计不超过 100 MiB。手机 HEIC / HEIF 照片需先转换为 JPEG、PNG 或 WebP。</p>
-              <div class="photos-heading"><label for="video-input">或者用视频扫一圈</label><span id="video-summary">未选择</span></div>
+              <div class="photos-heading"><label for="video-input">或者用视频扫一圈（可选）</label><span id="video-summary">未选择</span></div>
               <div class="video-field">
-                <p class="field-hint">录一段 10–30 秒的视频，绕物体缓慢移动一圈。服务端按固定间隔自动抽帧，后续流程与逐张拍照完全相同；照片与视频二选一。</p>
+                <p class="field-hint">录一段 10–30 秒的视频，绕物体缓慢移动一圈。服务端按固定间隔自动抽帧。照片与视频可以同时提供，但至少要有一项，且总数量受上限约束。</p>
                 <label class="file-picker" for="video-input">选择视频</label>
                 <input id="video-input" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" />
               </div>

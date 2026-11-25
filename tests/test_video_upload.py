@@ -2,9 +2,10 @@
 
 from io import BytesIO
 
+import pytest
 from PIL import Image
 
-from app.services.image_collection import ImageCollectionService
+from app.services.image_collection import CollectionError, ImageCollectionService
 from video_helpers import make_video
 
 
@@ -27,12 +28,29 @@ def test_upload_with_video_creates_an_archive(client):
     assert body["profile"]["images"][0]["filename"].startswith("frame-")
 
 
-def test_images_and_video_cannot_be_combined(client, png_bytes):
-    response = client.post("/api/v1/objects", data={"name": "混用"},
-                           files={"images": ("a.png", png_bytes, "image/png"),
-                                  "video": ("sweep.mp4", make_video(1.0).getvalue(), "video/mp4")})
+def test_photos_and_video_are_combined_into_one_archive(client, png_bytes):
+    response = client.post("/api/v1/objects", data={"name": "混合素材"},
+                           files={"images": ("close.png", png_bytes, "image/png"),
+                                  "video": ("sweep.mp4", make_video(2.0).getvalue(), "video/mp4")})
+    assert response.status_code == 201, response.text
+    images = response.json()["profile"]["images"]
+    assert len(images) == 4  # one photo plus three extracted frames
+    assert images[0]["filename"] == "close.png"
+    assert images[1]["filename"].startswith("frame-")
+
+
+def test_combined_input_respects_the_file_limit(client_factory, png_bytes):
+    client, _ = client_factory(max_files=3)
+    response = client.post("/api/v1/objects", data={"name": "超量"},
+                           files={"images": ("close.png", png_bytes, "image/png"),
+                                  "video": ("sweep.mp4", make_video(2.0).getvalue(), "video/mp4")})
     assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "invalid_input"
+    assert response.json()["detail"]["code"] == "invalid_images"
+
+
+def test_archive_requires_photos_or_video(settings):
+    with pytest.raises(CollectionError):
+        ImageCollectionService(settings).collect("空档案", [])
 
 
 def test_broken_video_returns_a_clear_error(client):

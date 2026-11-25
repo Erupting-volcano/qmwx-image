@@ -177,7 +177,7 @@ def test_cancel_before_start_does_not_launch_any_command(tmp_path):
 def test_validate_rejects_bad_input_without_touching_the_engine():
     instance = backend()
     few = ReconstructionRequest(object_id=uuid4(), asset_ids=[uuid4()], backend_id="colmap")
-    assert any("照片太少" in problem for problem in instance.validate(few, None))
+    assert any("素材太少" in problem for problem in instance.validate(few, None))
 
     many = ReconstructionRequest(object_id=uuid4(), asset_ids=[uuid4() for _ in range(200)],
                                  backend_id="colmap")

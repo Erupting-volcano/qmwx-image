@@ -12,7 +12,7 @@ from video_helpers import make_video
 def test_collect_accepts_a_video_sweep(settings):
     profile = ImageCollectionService(settings).collect(
         "视频物体", [], video=make_video(2.0), video_filename="sweep.mp4")
-    assert len(profile.images) == 3
+    assert len(profile.images) == 5
     assert all(image.filename.startswith("frame-") for image in profile.images)
     for image in profile.images:
         assert image.width == 160 and image.height == 120
@@ -24,7 +24,7 @@ def test_upload_with_video_creates_an_archive(client):
                            files={"video": ("sweep.mp4", payload, "video/mp4")})
     assert response.status_code == 201, response.text
     body = response.json()
-    assert len(body["profile"]["images"]) == 3
+    assert len(body["profile"]["images"]) == 5
     assert body["profile"]["images"][0]["filename"].startswith("frame-")
 
 
@@ -34,7 +34,7 @@ def test_photos_and_video_are_combined_into_one_archive(client, png_bytes):
                                   "video": ("sweep.mp4", make_video(2.0).getvalue(), "video/mp4")})
     assert response.status_code == 201, response.text
     images = response.json()["profile"]["images"]
-    assert len(images) == 4  # one photo plus three extracted frames
+    assert len(images) == 6  # one photo plus five extracted frames
     assert images[0]["filename"] == "close.png"
     assert images[1]["filename"].startswith("frame-")
 

@@ -60,7 +60,7 @@ class ColmapBackend:
         problems = []
         count = len(request.asset_ids)
         if count < MIN_IMAGES:
-            problems.append(f"照片太少：至少 {MIN_IMAGES} 张才能做多视角重建，当前 {count} 张")
+            problems.append(f"素材太少：至少 {MIN_IMAGES} 张才能做多视角重建，当前 {count} 张；若上传的是视频，请录长一些")
         if count > self.max_images:
             problems.append(f"照片过多：单次最多 {self.max_images} 张，当前 {count} 张")
         if not self._binary_available():

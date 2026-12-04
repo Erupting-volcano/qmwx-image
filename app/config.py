@@ -95,6 +95,24 @@ class Settings:
         "DIGITIZER_RECONSTRUCTION_MAX_IMAGES", 120))
     reconstruction_max_artifact_bytes: int = field(default_factory=lambda: _env_int(
         "DIGITIZER_RECONSTRUCTION_MAX_ARTIFACT_BYTES", 536_870_912))
+    hunyuan_secret_id: str = field(default_factory=lambda: os.environ.get(
+        "DIGITIZER_HUNYUAN_SECRET_ID", "").strip())
+    hunyuan_secret_key: str = field(default_factory=lambda: os.environ.get(
+        "DIGITIZER_HUNYUAN_SECRET_KEY", "").strip(), repr=False)
+    hunyuan_region: str = field(default_factory=lambda: os.environ.get(
+        "DIGITIZER_HUNYUAN_REGION", "ap-guangzhou").strip())
+    hunyuan_version: str = field(default_factory=lambda: os.environ.get(
+        "DIGITIZER_HUNYUAN_VERSION", "3.1").strip())
+    hunyuan_face_count: int = field(default_factory=lambda: _env_int(
+        "DIGITIZER_HUNYUAN_FACE_COUNT", 500_000))
+    hunyuan_enable_pbr: bool = field(default_factory=lambda: _env_bool(
+        "DIGITIZER_HUNYUAN_ENABLE_PBR"))
+    hunyuan_poll_seconds: float = field(default_factory=lambda: float(os.environ.get(
+        "DIGITIZER_HUNYUAN_POLL_SECONDS", "3")))
+    hunyuan_timeout_seconds: float = field(default_factory=lambda: float(os.environ.get(
+        "DIGITIZER_HUNYUAN_TIMEOUT_SECONDS", "900")))
+    hunyuan_max_views: int = field(default_factory=lambda: _env_int(
+        "DIGITIZER_HUNYUAN_MAX_VIEWS", 7))
     video_max_seconds: float = field(default_factory=lambda: float(os.environ.get(
         "DIGITIZER_VIDEO_MAX_SECONDS", "120")))
     video_fps: float = field(default_factory=lambda: float(os.environ.get(
@@ -191,3 +209,19 @@ class Settings:
             raise ValueError("video_max_frames is outside its supported range")
         if type(self.video_max_bytes) is not int or not 1 <= self.video_max_bytes <= 4 * 1024 ** 3:
             raise ValueError("video_max_bytes is outside its supported range")
+        for name in ("hunyuan_secret_id", "hunyuan_secret_key", "hunyuan_region", "hunyuan_version"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or any(ord(character) < 32 for character in value):
+                raise ValueError(f"{name} must be text without control characters")
+        if type(self.hunyuan_enable_pbr) is not bool:
+            raise ValueError("hunyuan_enable_pbr must be a boolean")
+        if type(self.hunyuan_face_count) is not int or not 3_000 <= self.hunyuan_face_count <= 1_500_000:
+            raise ValueError("hunyuan_face_count must be between 3000 and 1500000")
+        if type(self.hunyuan_max_views) is not int or not 1 <= self.hunyuan_max_views <= 7:
+            raise ValueError("hunyuan_max_views must be between 1 and 7")
+        for name, lower, upper in (("hunyuan_poll_seconds", 0.5, 30.0),
+                                   ("hunyuan_timeout_seconds", 30.0, 3_600.0)):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                    or not lower <= value <= upper:
+                raise ValueError(f"{name} is outside its supported range")

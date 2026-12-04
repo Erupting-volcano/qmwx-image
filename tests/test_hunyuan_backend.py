@@ -1,0 +1,129 @@
+"""Hunyuan backend and client: signing, submission, polling and error mapping."""
+
+from pathlib import Path
+import json
+import uuid
+import pytest
+
+from app.models.reconstruction import ReconstructionRequest
+from app.modules.reconstruction.base import ReconstructionBackendError, ReconstructionCancelled, ReconstructionWorkspace
+from app.modules.reconstruction.hunyuan_backend import HunyuanBackend
+from app.modules.reconstruction.hunyuan_client import HunyuanClient, HunyuanError
+
+OBJ_BYTES = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+
+
+class FakeTransport:
+    """Answers a scripted list of JSON responses and returns a fixed artifact."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.requests = []
+        self.downloads = []
+
+    def post(self, url, headers, body):
+        self.requests.append((url, dict(headers), body))
+        payload = self.responses.pop(0)
+        return 200, json.dumps(payload).encode("utf-8")
+
+    def get(self, url):
+        self.downloads.append(url)
+        return OBJ_BYTES
+
+
+def make_client(responses):
+    return HunyuanClient("id", "key", transport=FakeTransport(responses), clock=lambda: 1_700_000_000)
+
+
+def make_workspace(tmp_path: Path, count: int = 2) -> ReconstructionWorkspace:
+    images = tmp_path / "images"
+    images.mkdir()
+    for index in range(count):
+        (images / f"image-{index}.jpg").write_bytes(b"\xff\xd8\xff" + bytes([index]))
+    output = tmp_path / "output"
+    output.mkdir()
+    return ReconstructionWorkspace(root=tmp_path, images_dir=images, masks_dir=tmp_path / "masks",
+                                   output_dir=output, image_files=tuple(sorted(images.glob("*.jpg"))))
+
+
+def make_request(count: int = 2) -> ReconstructionRequest:
+    return ReconstructionRequest(object_id=uuid.uuid4(), asset_ids=[uuid.uuid4() for _ in range(count)],
+                                 backend_id="hunyuan")
+
+
+def test_submit_single_image_sends_base64_and_returns_job():
+    client = make_client([{"Response": {"JobId": "job-1", "RequestId": "r"}}])
+    assert client.submit({"front": b"abc"}) == "job-1"
+    _, headers, body = client.transport.requests[0]
+    assert headers["X-TC-Action"] == "SubmitHunyuanTo3DProJob"
+    assert headers["Authorization"].startswith("TC3-HMAC-SHA256 Credential=id/")
+    assert json.loads(body)["ImageBase64"] == "YWJj"
+
+
+def test_submit_multiview_keeps_declared_view_order():
+    client = make_client([{"Response": {"JobId": "job-2", "RequestId": "r"}}])
+    client.submit({"left": b"l", "front": b"f", "top": b"t"})
+    _, _, body = client.transport.requests[0]
+    views = [item["ViewType"] for item in json.loads(body)["MultiViewImages"]]
+    assert views == ["front", "left", "top"]
+
+
+def test_query_reads_status_and_files():
+    client = make_client([{"Response": {"Status": "DONE", "ResultFile3Ds": [
+        {"Type": "OBJ", "Url": "https://example.com/model.obj"}], "RequestId": "r"}}])
+    job = client.query("job-1")
+    assert job.status == "DONE" and job.finished
+    assert job.files[0].file_type == "OBJ"
+
+
+def test_error_code_is_translated_to_chinese():
+    client = make_client([{"Response": {"Error": {"Code": "LimitExceeded", "Message": "quota"}}}])
+    with pytest.raises(HunyuanError) as info:
+        client.query("job-1")
+    assert "额度" in str(info.value)
+
+
+def test_backend_downloads_mesh_and_counts_faces(tmp_path):
+    client = make_client([
+        {"Response": {"JobId": "job-3", "RequestId": "r"}},
+        {"Response": {"Status": "RUN", "RequestId": "r"}},
+        {"Response": {"Status": "DONE", "ResultFile3Ds": [
+            {"Type": "OBJ", "Url": "https://example.com/model.obj"}], "RequestId": "r"}},
+    ])
+    backend = HunyuanBackend(client, version="3.1", face_count=500_000, sleep=lambda _: None)
+    workspace = make_workspace(tmp_path)
+
+    output = backend.run(workspace, make_request(), lambda *_: None, lambda: False)
+
+    assert output.mesh_file is not None and output.mesh_file.exists()
+    assert output.mesh_file.suffix == ".obj"
+    assert output.mesh_vertices == 3 and output.mesh_faces == 1
+    assert any("未校准" in warning for warning in output.warnings)
+
+
+def test_backend_stops_when_cancelled(tmp_path):
+    client = make_client([
+        {"Response": {"JobId": "job-4", "RequestId": "r"}},
+        {"Response": {"Status": "RUN", "RequestId": "r"}},
+    ])
+    backend = HunyuanBackend(client, sleep=lambda _: None)
+    with pytest.raises(ReconstructionCancelled):
+        backend.run(make_workspace(tmp_path), make_request(), lambda *_: None, lambda: True)
+
+
+def test_backend_reports_provider_failure(tmp_path):
+    client = make_client([
+        {"Response": {"JobId": "job-5", "RequestId": "r"}},
+        {"Response": {"Status": "FAIL", "ErrorMessage": "图片里没有明确主体", "RequestId": "r"}},
+    ])
+    backend = HunyuanBackend(client, sleep=lambda _: None)
+    with pytest.raises(ReconstructionBackendError) as info:
+        backend.run(make_workspace(tmp_path), make_request(), lambda *_: None, lambda: False)
+    assert "主体" in str(info.value)
+
+
+def test_validate_rejects_too_many_views():
+    client = make_client([])
+    backend = HunyuanBackend(client, max_views=2)
+    problems = backend.validate(make_request(3), None)
+    assert any("过多" in problem for problem in problems)

@@ -72,10 +72,22 @@ def create_app(settings: Settings | None = None,
         from app.services.reconstruction_service import ReconstructionService
 
         command = (settings.colmap_binary,) if settings.colmap_binary else ("colmap",)
+        backends = [ColmapBackend(command, timeout_seconds=settings.reconstruction_timeout_seconds,
+                                  max_images=settings.reconstruction_max_images)]
+        if settings.hunyuan_secret_id and settings.hunyuan_secret_key:
+            from app.modules.reconstruction.hunyuan_backend import HunyuanBackend
+            from app.modules.reconstruction.hunyuan_client import HunyuanClient
+
+            client = HunyuanClient(settings.hunyuan_secret_id, settings.hunyuan_secret_key,
+                                   region=settings.hunyuan_region)
+            backends.append(HunyuanBackend(
+                client, version=settings.hunyuan_version, face_count=settings.hunyuan_face_count,
+                enable_pbr=settings.hunyuan_enable_pbr, max_views=settings.hunyuan_max_views,
+                poll_seconds=settings.hunyuan_poll_seconds,
+                timeout_seconds=settings.hunyuan_timeout_seconds))
         reconstruction_service = ReconstructionService(
             settings,
-            backends=(ColmapBackend(command, timeout_seconds=settings.reconstruction_timeout_seconds,
-                                     max_images=settings.reconstruction_max_images),),
+            backends=tuple(backends),
             job_timeout_seconds=settings.reconstruction_timeout_seconds,
             max_artifact_bytes=settings.reconstruction_max_artifact_bytes,
         )

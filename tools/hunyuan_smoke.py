@@ -44,6 +44,18 @@ class RecordingTransport:
         raise RuntimeError("dry-run must not download")
 
 
+def load_env_file(path: Path) -> None:
+    """Read KEY=VALUE lines; the file is gitignored so keys never reach the repo."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
 def build_images(paths: list[Path]) -> dict[str, bytes]:
     """First picture is the front view; the rest follow the documented order."""
     labels = [FRONT_VIEW, "back", "left", "right", "top", "bottom", "left_front", "right_front"]
@@ -87,6 +99,8 @@ def main() -> int:
     if len(paths) > 8:
         print("最多 8 张图")
         return 2
+
+    load_env_file(ROOT / ".env.hunyuan")
 
     images = build_images(paths)
     print("views:", ", ".join(images), "| face_count:", args.face_count,

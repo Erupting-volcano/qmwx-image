@@ -21,6 +21,10 @@ from app.modules.reconstruction.hunyuan_client import (
 MIN_VIEWS = 1
 DEFAULT_FACE_COUNT = 500_000
 MAX_FACE_COUNT = 1_500_000
+# The service charges 10 extra credits whenever FaceCount is present, so the
+# default is omitted instead of sent: 20 credits and 500k faces, the cheapest
+# combination observed on the live API.
+SERVICE_DEFAULT_FACE_COUNT = 500_000
 
 
 class HunyuanBackend:
@@ -71,8 +75,9 @@ class HunyuanBackend:
 
         report("preflight", 0.05)
         images = self._encode(files)
+        requested_faces = None if self.face_count == SERVICE_DEFAULT_FACE_COUNT else self.face_count
         try:
-            job_id = self.client.submit(images, model=self.version, face_count=self.face_count,
+            job_id = self.client.submit(images, model=self.version, face_count=requested_faces,
                                         enable_pbr=self.enable_pbr)
         except (HunyuanError, ValueError) as error:
             raise ReconstructionBackendError(str(error)) from error

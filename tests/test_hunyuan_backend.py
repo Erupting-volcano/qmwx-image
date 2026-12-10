@@ -170,6 +170,30 @@ def test_backend_unpacks_zip_bundle(tmp_path):
     assert any("积分" in warning for warning in output.warnings)
 
 
+def test_backend_omits_face_count_to_avoid_the_surcharge(tmp_path):
+    client = make_client([
+        {"Response": {"JobId": "job-6", "RequestId": "r"}},
+        {"Response": {"Status": "DONE", "RequestId": "r", "ResultFile3Ds": [
+            {"Type": "OBJ", "Url": "https://example.com/model.obj"}]}},
+    ])
+    backend = HunyuanBackend(client, face_count=500_000, sleep=lambda _: None)
+    backend.run(make_workspace(tmp_path), make_request(), lambda *_: None, lambda: False)
+    body = json.loads(client.transport.requests[0][2])
+    assert "FaceCount" not in body
+
+
+def test_backend_sends_a_face_count_that_differs_from_the_default(tmp_path):
+    client = make_client([
+        {"Response": {"JobId": "job-7", "RequestId": "r"}},
+        {"Response": {"Status": "DONE", "RequestId": "r", "ResultFile3Ds": [
+            {"Type": "OBJ", "Url": "https://example.com/model.obj"}]}},
+    ])
+    backend = HunyuanBackend(client, face_count=100_000, sleep=lambda _: None)
+    backend.run(make_workspace(tmp_path), make_request(), lambda *_: None, lambda: False)
+    body = json.loads(client.transport.requests[0][2])
+    assert body["FaceCount"] == 100_000
+
+
 def test_validate_rejects_too_many_views():
     client = make_client([])
     backend = HunyuanBackend(client, max_views=2)

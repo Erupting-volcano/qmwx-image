@@ -22,6 +22,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from app.credentials import resolve_credential  # noqa: E402
 from app.modules.reconstruction.hunyuan_backend import HunyuanBackend  # noqa: E402
 from app.modules.reconstruction.hunyuan_client import (  # noqa: E402
     FRONT_VIEW, HunyuanClient, HunyuanError,
@@ -42,18 +43,6 @@ class RecordingTransport:
 
     def get(self, url):
         raise RuntimeError("dry-run must not download")
-
-
-def load_env_file(path: Path) -> None:
-    """Read KEY=VALUE lines; the file is gitignored so keys never reach the repo."""
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
 def build_images(paths: list[Path]) -> dict[str, bytes]:
@@ -100,8 +89,6 @@ def main() -> int:
         print("最多 8 张图")
         return 2
 
-    load_env_file(ROOT / ".env.hunyuan")
-
     images = build_images(paths)
     print("views:", ", ".join(images), "| face_count:", args.face_count,
           "| pbr:", args.pbr, "| model:", args.model)
@@ -120,8 +107,8 @@ def main() -> int:
         print("dry-run only: nothing was charged")
         return 0
 
-    secret_id = os.environ.get("DIGITIZER_HUNYUAN_SECRET_ID", "").strip()
-    secret_key = os.environ.get("DIGITIZER_HUNYUAN_SECRET_KEY", "").strip()
+    secret_id = resolve_credential("DIGITIZER_HUNYUAN_SECRET_ID")
+    secret_key = resolve_credential("DIGITIZER_HUNYUAN_SECRET_KEY")
     if not secret_id or not secret_key:
         print("缺少凭证：请先设置 DIGITIZER_HUNYUAN_SECRET_ID 与 DIGITIZER_HUNYUAN_SECRET_KEY")
         return 2

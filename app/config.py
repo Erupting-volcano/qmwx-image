@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import re
 
+from app.credentials import resolve_credential
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -95,10 +97,10 @@ class Settings:
         "DIGITIZER_RECONSTRUCTION_MAX_IMAGES", 120))
     reconstruction_max_artifact_bytes: int = field(default_factory=lambda: _env_int(
         "DIGITIZER_RECONSTRUCTION_MAX_ARTIFACT_BYTES", 536_870_912))
-    hunyuan_secret_id: str = field(default_factory=lambda: os.environ.get(
-        "DIGITIZER_HUNYUAN_SECRET_ID", "").strip())
-    hunyuan_secret_key: str = field(default_factory=lambda: os.environ.get(
-        "DIGITIZER_HUNYUAN_SECRET_KEY", "").strip(), repr=False)
+    hunyuan_secret_id: str = field(
+        default_factory=lambda: resolve_credential("DIGITIZER_HUNYUAN_SECRET_ID"))
+    hunyuan_secret_key: str = field(
+        default_factory=lambda: resolve_credential("DIGITIZER_HUNYUAN_SECRET_KEY"), repr=False)
     hunyuan_region: str = field(default_factory=lambda: os.environ.get(
         "DIGITIZER_HUNYUAN_REGION", "ap-guangzhou").strip())
     hunyuan_version: str = field(default_factory=lambda: os.environ.get(

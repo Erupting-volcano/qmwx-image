@@ -25,8 +25,14 @@ SERVICE = "ai3d"
 ALGORITHM = "TC3-HMAC-SHA256"
 CONTENT_TYPE = "application/json; charset=utf-8"
 
-# Views accepted by the professional endpoint; order matters when we assign them.
-VIEW_ORDER = ("front", "right", "back", "left", "top", "left_front", "right_front")
+# The front view travels as the main image; only the remaining views are labelled.
+FRONT_VIEW = "front"
+VIEW_ORDER = ("back", "left", "right", "top", "bottom", "left_front", "right_front")
+MODEL_VERSIONS = ("3.0", "3.1")
+# 3.1 adds these; 3.0 rejects them, so the client refuses early with a clear message.
+VERSION_31_VIEWS = {"top", "bottom", "left_front", "right_front"}
+# The endpoint accepts 6 MB of base64 across all views (8 MB of raw bytes).
+MAX_BASE64_BYTES = 6 * 1024 * 1024
 
 # Codes worth explaining to a user; unknown codes keep the provider's wording.
 ERROR_MESSAGES = {
@@ -64,6 +70,7 @@ class HunyuanJob:
     status: str
     files: tuple[HunyuanFile, ...] = ()
     message: str = ""
+    credits: float | None = None
 
     @property
     def finished(self) -> bool:
@@ -123,25 +130,50 @@ class HunyuanClient:
 
     # -- public API -------------------------------------------------------
 
-    def submit(self, images: Mapping[str, bytes], *, face_count: int | None = None,
-               enable_pbr: bool = False, version: str | None = None) -> str:
-        """Send one or more views and return the provider's JobId."""
+    def submit(self, images: Mapping[str, bytes], *, model: str = "3.1",
+               face_count: int | None = None, enable_pbr: bool = False,
+               generate_type: str = "Normal", result_format: str | None = None) -> str:
+        """Send one or more labelled views and return the provider's JobId.
+
+        The front view is uploaded as the main image; the other views go into
+        MultiViewImages with their ViewType, which is how the engine knows
+        which side of the object each picture shows.
+        """
         if not images:
             raise ValueError("至少需要一张图片")
-        payload: dict = {}
-        if len(images) == 1:
-            only = next(iter(images.values()))
-            payload["ImageBase64"] = base64.b64encode(only).decode("ascii")
-        else:
+        if model not in MODEL_VERSIONS:
+            raise ValueError(f"混元模型版本必须是 {MODEL_VERSIONS} 之一")
+        unknown = set(images) - ({FRONT_VIEW} | set(VIEW_ORDER))
+        if unknown:
+            raise ValueError(f"不支持的视角：{', '.join(sorted(unknown))}")
+        if model == "3.0" and set(images) & VERSION_31_VIEWS:
+            raise ValueError("top / bottom / 斜视图需要混元 3.1 版本")
+
+        encoded = {view: base64.b64encode(data).decode("ascii") for view, data in images.items()}
+        total = sum(len(value) for value in encoded.values())
+        if total > MAX_BASE64_BYTES:
+            raise ValueError(f"多视图图片过大：编码后 {total // 1024 // 1024} MB，上限 6 MB")
+
+        payload: dict = {"Model": model, "GenerateType": generate_type}
+        front = encoded.get(FRONT_VIEW)
+        if front is None and len(encoded) == 1:
+            front = next(iter(encoded.values()))
+        if front is not None:
+            payload["ImageBase64"] = front
+
+        views = [view for view in VIEW_ORDER if view in encoded]
+        if views:
             payload["MultiViewImages"] = [
-                {"ViewType": view, "ImageBase64": base64.b64encode(images[view]).decode("ascii")}
-                for view in VIEW_ORDER if view in images
+                {"ViewType": view, "ViewImageBase64": encoded[view]} for view in views
             ]
+        if not payload.get("ImageBase64") and not payload.get("MultiViewImages"):
+            raise ValueError("至少需要一张正面图或一个可识别的视角")
+
         if face_count is not None:
             payload["FaceCount"] = int(face_count)
         payload["EnablePBR"] = bool(enable_pbr)
-        if version:
-            payload["Version"] = version
+        if result_format:
+            payload["ResultFormat"] = result_format
 
         response = self._call("SubmitHunyuanTo3DProJob", payload)
         job_id = response.get("JobId")
@@ -159,7 +191,8 @@ class HunyuanClient:
             if item.get("Url")
         )
         return HunyuanJob(status=status or "UNKNOWN", files=files,
-                          message=str(response.get("ErrorMessage", "")))
+                          message=str(response.get("ErrorMessage", "")),
+                          credits=response.get("ResultCreditConsumed"))
 
     def download(self, url: str) -> bytes:
         """Fetch a finished artifact; URLs expire, so call this immediately."""

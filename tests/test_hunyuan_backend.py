@@ -57,15 +57,32 @@ def test_submit_single_image_sends_base64_and_returns_job():
     _, headers, body = client.transport.requests[0]
     assert headers["X-TC-Action"] == "SubmitHunyuanTo3DProJob"
     assert headers["Authorization"].startswith("TC3-HMAC-SHA256 Credential=id/")
-    assert json.loads(body)["ImageBase64"] == "YWJj"
+    payload = json.loads(body)
+    assert payload["ImageBase64"] == "YWJj"
+    assert payload["Model"] == "3.1"
 
 
-def test_submit_multiview_keeps_declared_view_order():
+def test_submit_multiview_sends_front_as_main_image_and_labels_the_rest():
     client = make_client([{"Response": {"JobId": "job-2", "RequestId": "r"}}])
     client.submit({"left": b"l", "front": b"f", "top": b"t"})
     _, _, body = client.transport.requests[0]
-    views = [item["ViewType"] for item in json.loads(body)["MultiViewImages"]]
-    assert views == ["front", "left", "top"]
+    payload = json.loads(body)
+    assert payload["ImageBase64"] == "Zg=="
+    views = [(item["ViewType"], item["ViewImageBase64"]) for item in payload["MultiViewImages"]]
+    assert views == [("left", "bA=="), ("top", "dA==")]
+    assert all("ImageBase64" not in item for item in payload["MultiViewImages"])
+
+
+def test_submit_rejects_view_that_needs_3_1():
+    client = make_client([])
+    with pytest.raises(ValueError, match="3.1"):
+        client.submit({"front": b"f", "top": b"t"}, model="3.0")
+
+
+def test_submit_rejects_unknown_view():
+    client = make_client([])
+    with pytest.raises(ValueError, match="不支持的视角"):
+        client.submit({"sideways": b"x"})
 
 
 def test_query_reads_status_and_files():
@@ -120,6 +137,37 @@ def test_backend_reports_provider_failure(tmp_path):
     with pytest.raises(ReconstructionBackendError) as info:
         backend.run(make_workspace(tmp_path), make_request(), lambda *_: None, lambda: False)
     assert "主体" in str(info.value)
+
+
+def test_backend_unpacks_zip_bundle(tmp_path):
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("bundle/out.obj", OBJ_BYTES)
+        archive.writestr("bundle/out.jpg", b"\xff\xd8")
+    zip_bytes = buffer.getvalue()
+
+    class ZipTransport(FakeTransport):
+        def get(self, url):
+            self.downloads.append(url)
+            return zip_bytes
+
+    client = HunyuanClient("id", "key", transport=ZipTransport([
+        {"Response": {"JobId": "job-zip", "RequestId": "r"}},
+        {"Response": {"Status": "DONE", "ResultCreditConsumed": 40, "RequestId": "r",
+                      "ResultFile3Ds": [{"Type": "OBJ", "Url": "https://example.com/model.zip"}]}},
+    ]), clock=lambda: 1_700_000_000)
+
+    output = HunyuanBackend(client, sleep=lambda _: None).run(
+        make_workspace(tmp_path), make_request(), lambda *_: None, lambda: False)
+
+    assert output.mesh_file is not None
+    assert output.mesh_file.suffix == ".obj"
+    assert output.mesh_faces == 1
+    assert (output.mesh_file.parent / "out.jpg").exists()
+    assert any("积分" in warning for warning in output.warnings)
 
 
 def test_validate_rejects_too_many_views():

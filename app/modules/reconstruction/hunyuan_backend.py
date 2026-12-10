@@ -15,7 +15,7 @@ from app.modules.reconstruction.base import (
     BackendOutput, ReconstructionBackendError, ReconstructionCancelled, ReconstructionWorkspace,
 )
 from app.modules.reconstruction.hunyuan_client import (
-    HunyuanClient, HunyuanError, VIEW_ORDER,
+    FRONT_VIEW, HunyuanClient, HunyuanError, VIEW_ORDER,
 )
 
 MIN_VIEWS = 1
@@ -72,40 +72,42 @@ class HunyuanBackend:
         report("preflight", 0.05)
         images = self._encode(files)
         try:
-            job_id = self.client.submit(images, face_count=self.face_count,
+            job_id = self.client.submit(images, model=self.version, face_count=self.face_count,
                                         enable_pbr=self.enable_pbr)
-        except HunyuanError as error:
+        except (HunyuanError, ValueError) as error:
             raise ReconstructionBackendError(str(error)) from error
 
         report("export", 0.20)
-        result = self._poll(job_id, report, cancel, started)
+        job = self._poll(job_id, report, cancel, started)
+        result = self._pick(job.files)
         try:
             payload = self.client.download(result.url)
         except HunyuanError as error:
             raise ReconstructionBackendError(str(error)) from error
 
-        target = workspace.output_dir / f"model{self._extension(result.file_type, result.url)}"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(payload)
+        target = self._materialise(payload, result.file_type, result.url, workspace.output_dir)
 
         vertices, faces = self._count_mesh(target)
+        warnings = ["模型由云端生成，尺寸未校准，不能直接用于测量",
+                    f"混元版本 {self.version}，面数上限 {self.face_count}"]
+        if job.credits:
+            warnings.append(f"本次生成消耗 {job.credits:g} 积分")
         return BackendOutput(
             mesh_file=target,
             mesh_vertices=vertices,
             mesh_faces=faces,
             processing_seconds=round(time.monotonic() - started, 2),
-            warnings=(
-                "模型由云端生成，尺寸未校准，不能直接用于测量",
-                f"混元版本 {self.version}，面数上限 {self.face_count}",
-            ),
+            warnings=tuple(warnings),
         )
 
     # -- internals --------------------------------------------------------
 
     def _encode(self, files: Sequence[Path]) -> dict[str, bytes]:
-        if len(files) == 1:
-            return {"front": Path(files[0]).read_bytes()}
-        return {view: Path(path).read_bytes() for view, path in zip(VIEW_ORDER, files)}
+        # The first picture is the front view; the rest follow the documented order.
+        images = {FRONT_VIEW: Path(files[0]).read_bytes()}
+        for view, path in zip(VIEW_ORDER, files[1:]):
+            images[view] = Path(path).read_bytes()
+        return images
 
     def _poll(self, job_id: str, report: Callable[[str, float], None],
               cancel: Callable[[], bool], started: float):
@@ -123,7 +125,7 @@ class HunyuanBackend:
             if job.status == "DONE":
                 if not job.files:
                     raise ReconstructionBackendError("生成完成但没有返回模型文件")
-                return self._pick(job.files)
+                return job
             if job.status == "FAIL":
                 raise ReconstructionBackendError(job.message or "生成失败，请换一张图重试")
 
@@ -139,6 +141,37 @@ class HunyuanBackend:
                 if item.file_type == preferred:
                     return item
         return files[0]
+
+    def _materialise(self, payload: bytes, file_type: str, url: str, output_dir: Path) -> Path:
+        """Write the downloaded result; the provider sometimes returns a ZIP bundle."""
+        target = output_dir / "model"
+        target.mkdir(parents=True, exist_ok=True)
+        if payload[:2] == b"PK" or url.split("?")[0].lower().endswith(".zip"):
+            return self._extract_bundle(payload, target)
+        path = target / f"model{self._extension(file_type, url)}"
+        path.write_bytes(payload)
+        return path
+
+    @staticmethod
+    def _extract_bundle(payload: bytes, target: Path) -> Path:
+        import io
+        import zipfile
+
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            for member in archive.namelist():
+                name = Path(member)
+                if name.is_absolute() or ".." in name.parts:
+                    continue
+                destination = target / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(archive.read(member))
+
+        for suffix in (".obj", ".glb", ".gltf", ".stl"):
+            candidates = sorted(target.rglob(f"*{suffix}"), key=lambda item: item.stat().st_size,
+                                reverse=True)
+            if candidates:
+                return candidates[0]
+        raise ReconstructionBackendError("生成结果压缩包里没有可用的模型文件")
 
     @staticmethod
     def _extension(file_type: str, url: str) -> str:

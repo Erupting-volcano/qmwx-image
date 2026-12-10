@@ -140,8 +140,9 @@ class HunyuanBackend:
 
     @staticmethod
     def _pick(files):
-        # Prefer an editable mesh over a packaged scene.
-        for preferred in ("GLB", "OBJ", "STL"):
+        # OBJ first: it is the format the archive, the statistics and the scale
+        # calibration can all read; GLB is smaller but opaque to us for now.
+        for preferred in ("OBJ", "STL", "GLB"):
             for item in files:
                 if item.file_type == preferred:
                     return item

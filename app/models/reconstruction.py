@@ -259,11 +259,11 @@ class ReconstructionResult(ContractModel):
         else:
             if self.error_code is not None:
                 raise ValueError("成功的结果不得声明错误码")
-            if self.sparse is None:
-                raise ValueError("成功的结果必须包含稀疏重建摘要")
             if not has_artifacts:
                 raise ValueError("成功的结果必须至少包含一个几何产物")
-            if self.sparse.input_images != self.input_images:
+            # A cloud generator returns a mesh without camera poses, so sparse is
+            # required only when the backend claims to have measured one.
+            if self.sparse is not None and self.sparse.input_images != self.input_images:
                 raise ValueError("稀疏重建的输入数量必须与结果一致")
 
         if self.status == "partial":

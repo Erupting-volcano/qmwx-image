@@ -315,3 +315,43 @@ def test_artifact_paths_stay_inside_the_object(service, storage, profile):
     prefix = f"objects/{profile.object_id}/geometry/"
     assert saved.geometry.mesh_path.startswith(prefix)
     assert saved.geometry.point_cloud_path.startswith(prefix)
+
+
+class MeshOnlyBackend:
+    """A cloud generator: it returns a mesh and no camera poses at all."""
+
+    backend_id = "meshonly"
+    backend_version = "meshonly-1.0"
+
+    def validate(self, request, profile):
+        return []
+
+    def run(self, workspace, request, report, cancel):
+        report("export", 0.5)
+        output = workspace.output_dir
+        output.mkdir(parents=True, exist_ok=True)
+        mesh = output / "generated.obj"
+        mesh.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+        return BackendOutput(mesh_file=mesh, mesh_vertices=3, mesh_faces=1,
+                             processing_seconds=1.0,
+                             warnings=("模型由云端生成，尺寸未校准，不能直接用于测量",))
+
+
+def test_mesh_only_backend_succeeds_without_a_sparse_model(settings, storage, profile):
+    backend = MeshOnlyBackend()
+    service = ReconstructionService(settings, backends=(backend,))
+    try:
+        job = service.submit(ReconstructionRequest(
+            object_id=profile.object_id,
+            asset_ids=[image.asset_id for image in profile.images],
+            backend_id="meshonly",
+        ))
+        finished = service.wait(job.job_id)
+    finally:
+        service.shutdown()
+
+    assert finished.status == "succeeded"
+    updated, _ = storage.read_profile(profile.object_id)
+    assert updated.geometry.model_status == "ready"
+    assert updated.geometry.mesh_path
+    assert updated.geometry.scale_status == "uncalibrated"

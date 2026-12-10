@@ -194,6 +194,19 @@ def test_backend_sends_a_face_count_that_differs_from_the_default(tmp_path):
     assert body["FaceCount"] == 100_000
 
 
+def test_backend_prefers_obj_over_glb(tmp_path):
+    client = make_client([
+        {"Response": {"JobId": "job-8", "RequestId": "r"}},
+        {"Response": {"Status": "DONE", "RequestId": "r", "ResultFile3Ds": [
+            {"Type": "GLB", "Url": "https://example.com/model.glb"},
+            {"Type": "OBJ", "Url": "https://example.com/model.obj"}]}},
+    ])
+    backend = HunyuanBackend(client, sleep=lambda _: None)
+    output = backend.run(make_workspace(tmp_path), make_request(), lambda *_: None, lambda: False)
+    assert output.mesh_file is not None and output.mesh_file.suffix == ".obj"
+    assert client.transport.downloads[-1].endswith("model.obj")
+
+
 def test_validate_rejects_too_many_views():
     client = make_client([])
     backend = HunyuanBackend(client, max_views=2)

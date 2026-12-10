@@ -68,9 +68,20 @@ def test_success_requires_at_least_one_artifact():
         succeeded_result(object_id=object_id, cameras_path=None, point_cloud_path=None)
 
 
-def test_success_requires_a_sparse_model():
-    with pytest.raises(ValidationError, match="必须包含稀疏重建摘要"):
-        succeeded_result(sparse=None)
+def test_success_allows_a_mesh_without_a_sparse_model():
+    """A cloud generator returns a mesh but measures no cameras."""
+    object_id = uuid4()
+    result = succeeded_result(object_id=object_id, sparse=None,
+                              cameras_path=None, point_cloud_path=None,
+                              mesh_path=artifact(object_id, "mesh", ".obj"),
+                              mesh_vertices=1200, mesh_faces=800)
+    assert result.sparse is None
+    assert GeometryInfo(**result.to_geometry_update()).model_status == "ready"
+
+
+def test_sparse_summary_must_match_the_input_count():
+    with pytest.raises(ValidationError, match="稀疏重建的输入数量必须与结果一致"):
+        succeeded_result(sparse=sparse_model(input_images=9))
 
 
 def test_failed_result_cannot_claim_artifacts():

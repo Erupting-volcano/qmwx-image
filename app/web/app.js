@@ -14,6 +14,9 @@
     "quality-summary", "quality-images", "segmentation-config-note", "segmentation-summary", "segmentation-images",
     "recognition-config-note", "understanding-summary", "understanding-results",
     "reconstruction-summary", "start-reconstruction", "download-point-cloud", "reconstruction-status",
+    "reconstruction-backend", "reconstruction-backend-field", "download-mesh",
+    "calibration-form", "calibration-length", "calibration-width", "calibration-thickness",
+    "calibrate-geometry", "calibration-status",
     "video-input", "video-summary",
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -24,6 +27,7 @@
   let selectedVideo = null;
   let currentObjectId = null;
   let reconstructionEnabled = false;
+  let reconstructionBackends = [];
   let reconstructionPoll = null;
   let reconstructionRunning = false;
 
@@ -85,9 +89,10 @@
       }
       reconstructionEnabled = config.reconstruction_enabled === true;
       elements["reconstruction-summary"].textContent = reconstructionEnabled
-        ? "点击下方按钮，把这批照片交给后台做多视角重建。完成后可下载点云。"
-        : "三维重建当前未启用：请管理员开启 DIGITIZER_RECONSTRUCTION_ENABLED 并配置 COLMAP 路径后重启服务。";
+        ? "点击下方按钮，把这批照片交给后台重建。本机摄影测量只出点云；云端模型会返回网格，可再用卡尺数据校准。"
+        : "三维重建当前未启用：请管理员开启 DIGITIZER_RECONSTRUCTION_ENABLED 并配置重建后端后重启服务。";
       elements["start-reconstruction"].disabled = !reconstructionEnabled;
+      configureReconstructionBackends(config.reconstruction_backends);
       renderFiles();
     } catch {
       // The form remains usable with the default limits; the server validates every upload.
@@ -610,9 +615,89 @@
     preflight: "准备", feature_extraction: "特征提取", matching: "特征匹配",
     mapping: "三维重建", dense: "稠密重建", export: "导出",
   };
+  const BACKEND_LABELS = {
+    colmap: "本机摄影测量（COLMAP，仅点云）",
+    hunyuan: "腾讯混元 3D（云端，返回网格）",
+  };
+
+  function configureReconstructionBackends(backends) {
+    reconstructionBackends = Array.isArray(backends) ? backends : [];
+    const select = elements["reconstruction-backend"];
+    const field = elements["reconstruction-backend-field"];
+    if (!select || !field) return;
+    select.innerHTML = "";
+    reconstructionBackends.forEach((backend) => {
+      const option = document.createElement("option");
+      option.value = String(backend.id);
+      option.textContent = BACKEND_LABELS[backend.id] || String(backend.id);
+      select.append(option);
+    });
+    field.hidden = reconstructionBackends.length < 2;
+  }
 
   function setReconstructionStatus(text) {
     elements["reconstruction-status"].textContent = text;
+  }
+
+  function applyGeometry(geometry) {
+    const data = geometry || {};
+    const base = `/api/v1/objects/${encodeURIComponent(currentObjectId)}/geometry`;
+    const pointCloud = elements["download-point-cloud"];
+    pointCloud.hidden = !data.point_cloud_path;
+    if (data.point_cloud_path) pointCloud.href = `${base}/point_cloud`;
+    const mesh = elements["download-mesh"];
+    mesh.hidden = !data.mesh_path;
+    if (data.mesh_path) mesh.href = `${base}/mesh`;
+    elements["calibration-form"].hidden = !data.mesh_path;
+    if (data.scale_status === "calibrated") {
+      elements["calibration-status"].textContent = `已校准：${data.scale_reference || ""}`;
+    }
+  }
+
+  async function refreshGeometryArtifacts() {
+    if (!currentObjectId) return;
+    try {
+      const response = await fetch(`/api/v1/objects/${encodeURIComponent(currentObjectId)}`, {
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) return;
+      const profile = await response.json();
+      applyGeometry(profile.geometry);
+    } catch {
+      // A transient failure leaves the previous links in place.
+    }
+  }
+
+  async function calibrateGeometry(event) {
+    event.preventDefault();
+    if (!currentObjectId) return;
+    const length = Number(elements["calibration-length"].value);
+    const width = Number(elements["calibration-width"].value);
+    const thickness = Number(elements["calibration-thickness"].value);
+    const status = elements["calibration-status"];
+    if (!Number.isFinite(length) || length <= 0) {
+      status.textContent = "请填写实测长度（毫米）。";
+      return;
+    }
+    const body = { length_mm: length };
+    if (Number.isFinite(width) && width > 0) body.width_mm = width;
+    if (Number.isFinite(thickness) && thickness > 0) body.thickness_mm = thickness;
+    status.textContent = "正在按实测尺寸校准…";
+    try {
+      const response = await fetch(
+        `/api/v1/objects/${encodeURIComponent(currentObjectId)}/geometry/calibration`,
+        { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(body) });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        status.textContent = payload?.detail?.message || "校准失败，请检查尺寸对应关系。";
+        return;
+      }
+      status.textContent = `校准完成：${payload.scale_mm_per_unit} 毫米/单位。`;
+      await refreshGeometryArtifacts();
+    } catch {
+      status.textContent = "网络异常，校准未完成。";
+    }
   }
 
   function resetReconstruction(profile) {
@@ -622,16 +707,12 @@
     }
     reconstructionRunning = false;
     elements["start-reconstruction"].disabled = !reconstructionEnabled;
-    const link = elements["download-point-cloud"];
-    const existing = profile?.geometry?.point_cloud_path;
-    if (typeof existing === "string" && existing) {
-      link.href = `/api/v1/objects/${encodeURIComponent(currentObjectId)}/geometry/point_cloud`;
-      link.hidden = false;
-      setReconstructionStatus("档案中已有点云，可以下载，也可以重新重建。");
+    if (profile?.geometry?.point_cloud_path || profile?.geometry?.mesh_path) {
+      setReconstructionStatus("档案中已有几何产物，可以下载，也可以重新重建。");
     } else {
-      link.hidden = true;
       setReconstructionStatus("");
     }
+    applyGeometry(profile?.geometry);
   }
 
   function pollReconstruction(jobId) {
@@ -654,10 +735,8 @@
         reconstructionRunning = false;
         elements["start-reconstruction"].disabled = !reconstructionEnabled;
         if (job.status === "succeeded") {
-          setReconstructionStatus("重建完成，点云已写入档案。");
-          const link = elements["download-point-cloud"];
-          link.href = `/api/v1/objects/${encodeURIComponent(currentObjectId)}/geometry/point_cloud`;
-          link.hidden = false;
+          setReconstructionStatus("重建完成，结果已写入档案。");
+          await refreshGeometryArtifacts();
         } else if (job.status === "canceled") {
           setReconstructionStatus("任务已取消。");
         } else {
@@ -676,10 +755,11 @@
     button.disabled = true;
     setReconstructionStatus("正在提交重建任务…");
     try {
+      const backend = elements["reconstruction-backend"]?.value;
       const response = await fetch(`/api/v1/objects/${encodeURIComponent(currentObjectId)}/reconstructions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: "{}",
+        body: JSON.stringify(backend ? { backend } : {}),
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.job_id) {
@@ -779,6 +859,7 @@
     elements["video-summary"].textContent = file ? `${file.name} · ${formatBytes(file.size)}` : "未选择";
   });
   elements["start-reconstruction"].addEventListener("click", startReconstruction);
+  elements["calibration-form"]?.addEventListener("submit", calibrateGeometry);
   elements["clear-files"].addEventListener("click", () => {
     if (isBusy || isReadingFiles) return;
     selectedFiles.forEach((entry) => { if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl); });

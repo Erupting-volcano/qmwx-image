@@ -110,7 +110,17 @@ def public_config(request: Request) -> dict:
             "recognition_enabled": settings.recognition_enabled,
             "recognition_backend": settings.recognition_backend, "recognition_model": settings.recognition_model,
             "recognition_max_images": settings.recognition_max_images,
-            "reconstruction_enabled": settings.reconstruction_enabled}
+            "reconstruction_enabled": settings.reconstruction_enabled,
+            "reconstruction_backends": _public_backends(request)}
+
+
+def _public_backends(request: Request) -> list[dict]:
+    """List the registered engines so the page can offer a choice instead of guessing."""
+    service = getattr(request.app.state, "reconstruction_service", None)
+    if service is None:
+        return []
+    return [{"id": backend.backend_id, "version": backend.backend_version}
+            for backend in service.backends.values()]
 
 
 def _parse_segmentation_boxes(values: list, image_count: int) -> list[NormalizedBox | None]:

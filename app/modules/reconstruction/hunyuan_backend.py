@@ -17,8 +17,11 @@ from app.modules.reconstruction.base import (
 from app.modules.reconstruction.hunyuan_client import (
     FRONT_VIEW, HunyuanClient, HunyuanError, VIEW_ORDER,
 )
+from app.services.frame_selection import select_diverse_frames
 
 MIN_VIEWS = 1
+# Views the endpoint accepts with a label; the front view travels as the main image.
+MAX_LABELLED_VIEWS = 4
 DEFAULT_FACE_COUNT = 500_000
 MAX_FACE_COUNT = 1_500_000
 # The service charges 10 extra credits whenever FaceCount is present, so the
@@ -39,10 +42,12 @@ class HunyuanBackend:
     def __init__(self, client: HunyuanClient, *, version: str = "3.1",
                  face_count: int = DEFAULT_FACE_COUNT, enable_pbr: bool = True,
                  max_views: int = len(VIEW_ORDER), poll_seconds: float = 3.0,
-                 timeout_seconds: float = 900.0,
+                 timeout_seconds: float = 900.0, pick_views: int = MAX_LABELLED_VIEWS,
                  sleep: Callable[[float], None] = time.sleep):
         if not MIN_VIEWS <= max_views <= len(VIEW_ORDER):
             raise ValueError("多视图数量必须在 1 到 7 之间")
+        if not 1 <= pick_views <= MAX_LABELLED_VIEWS:
+            raise ValueError("长视频挑帧数量必须在 1 到 4 之间")
         if not 3_000 <= face_count <= MAX_FACE_COUNT:
             raise ValueError("面数必须在 3000 到 1500000 之间")
         self.client = client
@@ -50,6 +55,7 @@ class HunyuanBackend:
         self.face_count = face_count
         self.enable_pbr = enable_pbr
         self.max_views = max_views
+        self.pick_views = pick_views
         self.poll_seconds = poll_seconds
         self.timeout_seconds = timeout_seconds
         self._sleep = sleep
@@ -73,6 +79,15 @@ class HunyuanBackend:
         if not files:
             raise ReconstructionBackendError("工作区里没有图片")
 
+        extra_warnings = []
+        if len(files) > MAX_LABELLED_VIEWS:
+            # More than four pictures are almost always video frames. Keep the
+            # sharpest and most distinct ones instead of an arbitrary slice.
+            files = select_diverse_frames(files, self.pick_views)
+            extra_warnings.append(
+                f"素材 {len(workspace.image_files)} 张（多为视频抽帧），已按清晰度与视角差异挑出 "
+                f"{len(files)} 张；多视图标签按挑选顺序对应正面、背面、左、右")
+
         report("preflight", 0.05)
         images = self._encode(files)
         requested_faces = None if self.face_count == SERVICE_DEFAULT_FACE_COUNT else self.face_count
@@ -94,7 +109,8 @@ class HunyuanBackend:
 
         vertices, faces = self._count_mesh(target)
         warnings = ["模型由云端生成，尺寸未校准，不能直接用于测量",
-                    f"混元版本 {self.version}，面数上限 {self.face_count}"]
+                    f"混元版本 {self.version}，面数上限 {self.face_count}",
+                    *extra_warnings]
         if job.credits:
             warnings.append(f"本次生成消耗 {job.credits:g} 积分")
         return BackendOutput(

@@ -84,6 +84,7 @@ def create_app(settings: Settings | None = None,
             backends.append(HunyuanBackend(
                 client, version=settings.hunyuan_version, face_count=settings.hunyuan_face_count,
                 enable_pbr=settings.hunyuan_enable_pbr, max_views=settings.hunyuan_max_views,
+                pick_views=settings.hunyuan_pick_views,
                 poll_seconds=settings.hunyuan_poll_seconds,
                 timeout_seconds=settings.hunyuan_timeout_seconds))
         reconstruction_service = ReconstructionService(

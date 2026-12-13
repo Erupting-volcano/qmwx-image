@@ -115,6 +115,8 @@ class Settings:
         "DIGITIZER_HUNYUAN_TIMEOUT_SECONDS", "900")))
     hunyuan_max_views: int = field(default_factory=lambda: _env_int(
         "DIGITIZER_HUNYUAN_MAX_VIEWS", 7))
+    hunyuan_pick_views: int = field(default_factory=lambda: _env_int(
+        "DIGITIZER_HUNYUAN_PICK_VIEWS", 4))
     video_max_seconds: float = field(default_factory=lambda: float(os.environ.get(
         "DIGITIZER_VIDEO_MAX_SECONDS", "120")))
     video_fps: float = field(default_factory=lambda: float(os.environ.get(
@@ -221,6 +223,8 @@ class Settings:
             raise ValueError("hunyuan_face_count must be between 3000 and 1500000")
         if type(self.hunyuan_max_views) is not int or not 1 <= self.hunyuan_max_views <= 7:
             raise ValueError("hunyuan_max_views must be between 1 and 7")
+        if type(self.hunyuan_pick_views) is not int or not 1 <= self.hunyuan_pick_views <= 4:
+            raise ValueError("hunyuan_pick_views must be between 1 and 4")
         for name, lower, upper in (("hunyuan_poll_seconds", 0.5, 30.0),
                                    ("hunyuan_timeout_seconds", 30.0, 3_600.0)):
             value = getattr(self, name)

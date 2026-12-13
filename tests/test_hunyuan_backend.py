@@ -207,6 +207,35 @@ def test_backend_prefers_obj_over_glb(tmp_path):
     assert client.transport.downloads[-1].endswith("model.obj")
 
 
+def write_pngs(folder: Path, count: int) -> None:
+    from PIL import Image
+    folder.mkdir(parents=True, exist_ok=True)
+    for index in range(count):
+        colour = ((index * 40) % 256, (index * 90) % 256, (index * 150) % 256)
+        Image.new("RGB", (64, 64), colour).save(folder / f"frame-{index:03d}.png")
+
+
+def test_backend_picks_distinct_frames_from_a_long_batch(tmp_path):
+    client = make_client([
+        {"Response": {"JobId": "job-9", "RequestId": "r"}},
+        {"Response": {"Status": "DONE", "RequestId": "r", "ResultFile3Ds": [
+            {"Type": "OBJ", "Url": "https://example.com/model.obj"}]}},
+    ])
+    workspace = make_workspace(tmp_path, count=0)
+    write_pngs(workspace.images_dir, 6)
+    workspace = ReconstructionWorkspace(
+        root=workspace.root, images_dir=workspace.images_dir, masks_dir=workspace.masks_dir,
+        output_dir=workspace.output_dir, image_files=tuple(sorted(workspace.images_dir.glob("*.png"))))
+
+    backend = HunyuanBackend(client, sleep=lambda _: None)
+    output = backend.run(workspace, make_request(6), lambda *_: None, lambda: False)
+
+    body = json.loads(client.transport.requests[0][2])
+    assert "ImageBase64" in body
+    assert 1 <= len(body["MultiViewImages"]) <= 3
+    assert any("挑出" in warning for warning in output.warnings)
+
+
 def test_validate_rejects_too_many_views():
     client = make_client([])
     backend = HunyuanBackend(client, max_views=2)

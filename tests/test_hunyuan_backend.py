@@ -1,6 +1,8 @@
 """Hunyuan backend and client: signing, submission, polling and error mapping."""
 
 from pathlib import Path
+import base64
+from io import BytesIO
 import json
 import uuid
 import pytest
@@ -234,6 +236,32 @@ def test_backend_picks_distinct_frames_from_a_long_batch(tmp_path):
     assert "ImageBase64" in body
     assert 1 <= len(body["MultiViewImages"]) <= 3
     assert any("挑出" in warning for warning in output.warnings)
+
+
+def test_backend_downscales_a_large_photo_before_upload(tmp_path):
+    from PIL import Image
+    image = Image.effect_noise((3000, 2000), 40).convert("RGB")
+    source = tmp_path / "big.jpg"
+    image.save(source, quality=95)
+    assert source.stat().st_size > 500_000
+
+    client = make_client([
+        {"Response": {"JobId": "job-10", "RequestId": "r"}},
+        {"Response": {"Status": "DONE", "RequestId": "r", "ResultFile3Ds": [
+            {"Type": "OBJ", "Url": "https://example.com/model.obj"}]}},
+    ])
+    workspace = make_workspace(tmp_path, count=0)
+    workspace = ReconstructionWorkspace(
+        root=workspace.root, images_dir=workspace.images_dir, masks_dir=workspace.masks_dir,
+        output_dir=workspace.output_dir, image_files=(source,))
+
+    HunyuanBackend(client, sleep=lambda _: None).run(workspace, make_request(1), lambda *_: None, lambda: False)
+    body = json.loads(client.transport.requests[0][2])
+    raw = base64.b64decode(body["ImageBase64"])
+
+    with Image.open(BytesIO(raw)) as sent:
+        assert max(sent.size) <= 1600
+    assert len(body["ImageBase64"]) < 6 * 1024 * 1024
 
 
 def test_validate_rejects_too_many_views():

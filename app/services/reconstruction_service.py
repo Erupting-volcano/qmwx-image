@@ -185,15 +185,18 @@ class ReconstructionService:
                     error_code="reconstruction_timeout" if timeout else None,
                     error_message="重建超时" if timeout else "任务已取消",
                 ))
-        except Exception:
+        except Exception as exc:
             error_id = uuid4()
             logger.exception("Reconstruction job failed job=%s error_id=%s", job_id, error_id)
+            reason = str(exc).strip()[:180]
+            message = (f"重建执行失败：{reason}（错误编号 {error_id}）" if reason
+                       else f"重建执行失败，请凭错误编号排查（{error_id}）")
             try:
                 job = self.store.get(job_id)
                 if job.status not in TERMINAL_STATUSES:
                     self.store.save(self._transition(
                         job, status="failed", finished_at=_now(), error_code="reconstruction_failed",
-                        error_message=f"重建执行失败，请凭错误编号排查（{error_id}）",
+                        error_message=message,
                     ))
             except Exception:
                 logger.exception("Could not record reconstruction failure job=%s", job_id)

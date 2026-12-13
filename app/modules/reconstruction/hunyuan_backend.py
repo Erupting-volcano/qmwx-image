@@ -6,8 +6,11 @@ workspace before the download link expires.
 """
 
 from collections.abc import Callable, Sequence
+from io import BytesIO
 import time
 from pathlib import Path
+
+from PIL import Image, ImageOps
 
 from app.models.object_profile import ObjectProfile
 from app.models.reconstruction import ReconstructionRequest
@@ -22,6 +25,8 @@ from app.services.frame_selection import select_diverse_frames
 MIN_VIEWS = 1
 # Views the endpoint accepts with a label; the front view travels as the main image.
 MAX_LABELLED_VIEWS = 4
+MAX_IMAGE_SIDE = 1600
+MAX_ENCODED_IMAGE_BYTES = 1_400_000
 DEFAULT_FACE_COUNT = 500_000
 MAX_FACE_COUNT = 1_500_000
 # The service charges 10 extra credits whenever FaceCount is present, so the
@@ -125,11 +130,34 @@ class HunyuanBackend:
 
     def _encode(self, files: Sequence[Path]) -> dict[str, bytes]:
         # The first picture is the front view; the rest follow the documented order.
-        images = {FRONT_VIEW: Path(files[0]).read_bytes()}
+        images = {FRONT_VIEW: self._prepare(files[0])}
         for view, path in zip(VIEW_ORDER, files[1:]):
-            images[view] = Path(path).read_bytes()
+            images[view] = self._prepare(path)
         return images
 
+    @staticmethod
+    def _prepare(path: Path) -> bytes:
+        """Downscale a phone photo before base64: the endpoint caps the payload.
+
+        A 4 MB photo becomes about 5.5 MB once base64-encoded, so sending seven of
+        them can never fit the 6 MB limit. 1600 px on the long side keeps every
+        detail a generator uses while making four views fit comfortably.
+        """
+        try:
+            with Image.open(path) as handle:
+                image = ImageOps.exif_transpose(handle).convert("RGB")
+                image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.LANCZOS)
+                buffer = BytesIO()
+                for quality in (88, 80, 72, 64):
+                    buffer.seek(0)
+                    buffer.truncate()
+                    image.save(buffer, format="JPEG", quality=quality, optimize=True)
+                    if buffer.tell() <= MAX_ENCODED_IMAGE_BYTES:
+                        return buffer.getvalue()
+                return buffer.getvalue()
+        except (OSError, ValueError):
+            # Unreadable here means the endpoint will reject it too; let it speak.
+            return Path(path).read_bytes()
     def _poll(self, job_id: str, report: Callable[[str, float], None],
               cancel: Callable[[], bool], started: float):
         deadline = started + self.timeout_seconds

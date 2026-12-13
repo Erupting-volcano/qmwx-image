@@ -15,3 +15,8 @@ weights/
 *.pt
 *.pth
 *.safetensors
+
+# Local analysis output
+_compare/
+
+var/

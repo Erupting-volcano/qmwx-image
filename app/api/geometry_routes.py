@@ -1,6 +1,7 @@
 """Geometry exports: a print-ready STL and a measurement report for one object."""
 
 import logging
+import os
 import struct
 import tempfile
 from pathlib import Path
@@ -8,6 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from app.services.mesh_export import MeshExportError, measure, measure_axes, write_binary_stl
@@ -41,7 +43,9 @@ async def download_stl(request: Request, object_id: UUID):
     """Convert the stored OBJ to binary STL on demand so both formats stay available."""
     try:
         path, _ = await run_in_threadpool(_mesh_path, request, object_id)
-        target = Path(tempfile.NamedTemporaryFile(delete=False, suffix=".stl").name)
+        handle, name = tempfile.mkstemp(suffix=".stl")
+        os.close(handle)
+        target = Path(name)
         facts = await run_in_threadpool(write_binary_stl, path, target)
     except ProfileNotFoundError as exc:
         raise api_error(404, "object_not_found", "未找到该物体档案。") from exc
@@ -52,7 +56,8 @@ async def download_stl(request: Request, object_id: UUID):
         raise api_error(422, "export_failed", "无法把这个网格转换为 STL。") from exc
 
     logger.info("STL export for %s: %d faces", object_id, facts.faces)
-    return FileResponse(target, media_type="model/stl", filename=f"{object_id}.stl")
+    return FileResponse(target, media_type="model/stl", filename=f"{object_id}.stl",
+                        background=BackgroundTask(target.unlink, missing_ok=True))
 
 
 @router.get("/api/v1/objects/{object_id}/geometry/dimensions")

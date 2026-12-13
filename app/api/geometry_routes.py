@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.services.mesh_export import MeshExportError, measure, write_binary_stl
+from app.services.mesh_export import MeshExportError, measure, measure_axes, write_binary_stl
 from app.storage.local_storage import CorruptProfileError, ProfileNotFoundError, resolve_artifact_path
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,27 @@ async def download_stl(request: Request, object_id: UUID):
 
     logger.info("STL export for %s: %d faces", object_id, facts.faces)
     return FileResponse(target, media_type="model/stl", filename=f"{object_id}.stl")
+
+
+@router.get("/api/v1/objects/{object_id}/geometry/dimensions")
+async def geometry_dimensions(request: Request, object_id: UUID) -> dict:
+    """Per-axis extents and which axis each measured role would use."""
+    try:
+        path, profile = await run_in_threadpool(_mesh_path, request, object_id)
+        axes, roles = await run_in_threadpool(measure_axes, path)
+    except ProfileNotFoundError as exc:
+        raise api_error(404, "object_not_found", "未找到该物体档案。") from exc
+    except CorruptProfileError as exc:
+        raise api_error(500, "profile_unavailable", "档案读取校验失败。") from exc
+    except (MeshExportError, ValueError, OSError) as exc:
+        raise api_error(422, "measure_failed", "无法读取这个网格的尺寸。") from exc
+
+    return {
+        "axes": {name: round(value, 4) for name, value in axes.items()},
+        "mapping": roles,
+        "scale_status": profile.geometry.scale_status,
+        "scale_mm_per_unit": profile.geometry.scale_mm_per_unit,
+    }
 
 
 @router.get("/api/v1/objects/{object_id}/geometry/report")

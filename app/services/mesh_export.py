@@ -50,6 +50,26 @@ def measure(path: Path) -> MeshFacts:
     return MeshFacts(vertices=len(positions), faces=len(triangles), extents=extents)
 
 
+AXIS_NAMES = ("X", "Y", "Z")
+ROLE_NAMES = ("length", "width", "thickness")
+
+
+def measure_axes(path: Path) -> tuple[dict[str, float], dict[str, str]]:
+    """Per-axis extents plus the axis each measured role maps to.
+
+    The mapping is the whole point: a user typing 65 mm needs to know whether
+    that lands on the model's X, Y or Z edge, so the UI can show the pairing
+    instead of silently assuming an order.
+    """
+    positions, _ = read_obj(path)
+    low = [min(p[i] for p in positions) for i in range(3)]
+    high = [max(p[i] for p in positions) for i in range(3)]
+    extents = {AXIS_NAMES[i]: high[i] - low[i] for i in range(3)}
+    ranked = sorted(AXIS_NAMES, key=lambda name: extents[name], reverse=True)
+    roles = {role: axis for role, axis in zip(ROLE_NAMES, ranked)}
+    return extents, roles
+
+
 def write_binary_stl(source: Path, target: Path) -> MeshFacts:
     """Write a binary STL; normals are recomputed because OBJ ones are optional."""
     positions, triangles = read_obj(source)

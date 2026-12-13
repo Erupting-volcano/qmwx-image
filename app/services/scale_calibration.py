@@ -13,6 +13,7 @@ import shutil
 import tempfile
 from uuid import UUID
 
+from app.services.mesh_export import measure_axes
 from app.storage.local_storage import (
     LocalStorage, ProfileNotFoundError, resolve_artifact_path, storage_io_path,
 )
@@ -36,6 +37,7 @@ class CalibrationOutcome:
     discrepancy_percent: float
     mesh_path: str
     warnings: tuple[str, ...]
+    mapping: dict[str, str] = None  # role -> model axis, e.g. {"length": "X"}
 
 
 def measure_obj_extents(path: Path) -> tuple[float, float, float]:
@@ -128,6 +130,7 @@ class ScaleCalibrationService:
             raise ScaleCalibrationError("当前只支持 OBJ 网格的尺度校准，请先转换格式")
 
         extents = measure_obj_extents(source)
+        _, axis_roles = measure_axes(source)
         scale, measured, spread = compute_scale(extents, length_mm=length_mm, width_mm=width_mm,
                                                 thickness_mm=thickness_mm)
         warnings = []
@@ -165,7 +168,8 @@ class ScaleCalibrationService:
 
         return CalibrationOutcome(scale_mm_per_unit=scale, model_extents=extents,
                                   measured_mm=measured, discrepancy_percent=spread * 100,
-                                  mesh_path=new_path, warnings=tuple(warnings))
+                                  mesh_path=new_path, warnings=tuple(warnings),
+                                  mapping=dict(axis_roles))
 
     @staticmethod
     def _reference(measured: dict[str, float], note: str | None) -> str:

@@ -17,7 +17,7 @@
     "reconstruction-backend", "reconstruction-backend-field", "download-mesh",
     "download-stl", "view-report",
     "calibration-form", "calibration-length", "calibration-width", "calibration-thickness",
-    "calibrate-geometry", "calibration-status",
+    "calibrate-geometry", "calibration-status", "calibration-mapping",
   ].map((id) => [id, document.getElementById(id)]));
 
   // Transmission order: front first, then the labels the cloud backend expects.
@@ -669,8 +669,29 @@
       if (data.mesh_path) report.href = `${base}/report`;
     }
     elements["calibration-form"].hidden = !data.mesh_path;
+    if (data.mesh_path) updateDimensionHint();
     if (data.scale_status === "calibrated") {
       elements["calibration-status"].textContent = `已校准：${data.scale_reference || ""}`;
+    }
+  }
+
+  async function updateDimensionHint() {
+    const hint = elements["calibration-mapping"];
+    if (!hint || !currentObjectId) return;
+    try {
+      const response = await fetch(
+        `/api/v1/objects/${encodeURIComponent(currentObjectId)}/geometry/dimensions`,
+        { headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const data = await response.json();
+      const axes = data.axes || {};
+      const mapping = data.mapping || {};
+      const show = (value) => (typeof value === "number" ? value.toFixed(3) : "?");
+      hint.textContent =
+        `模型三条边（无单位）：X ${show(axes.X)} · Y ${show(axes.Y)} · Z ${show(axes.Z)}　` +
+        `对应关系：长→${mapping.length || "?"}，宽→${mapping.width || "?"}，厚→${mapping.thickness || "?"}`;
+    } catch {
+      // The hint is optional; calibration still works without it.
     }
   }
 
@@ -713,7 +734,10 @@
         status.textContent = payload?.detail?.message || "校准失败，请检查尺寸对应关系。";
         return;
       }
-      status.textContent = `校准完成：${payload.scale_mm_per_unit} 毫米/单位。`;
+      const mapping = payload.mapping || {};
+      status.textContent =
+        `校准完成：${payload.scale_mm_per_unit} 毫米/单位` +
+        `（长→${mapping.length || "?"}，宽→${mapping.width || "?"}，厚→${mapping.thickness || "?"}）。`;
       await refreshGeometryArtifacts();
     } catch {
       status.textContent = "网络异常，校准未完成。";

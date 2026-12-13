@@ -53,6 +53,7 @@ async def calibrate_geometry(request: Request, object_id: UUID, body: Calibratio
         "scale_mm_per_unit": round(outcome.scale_mm_per_unit, 6),
         "measured_mm": outcome.measured_mm,
         "model_extents": [round(value, 6) for value in outcome.model_extents],
+        "mapping": outcome.mapping,
         "discrepancy_percent": round(outcome.discrepancy_percent, 2),
         "mesh_path": outcome.mesh_path,
         "warnings": list(outcome.warnings),

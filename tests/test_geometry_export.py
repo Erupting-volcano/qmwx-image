@@ -94,6 +94,21 @@ def test_report_and_stl_after_calibration(client, png_bytes, settings, tmp_path)
     assert len(stl.content) == 84 + 2 * 50
 
 
+def test_dimensions_endpoint_maps_each_role_to_an_axis(client, png_bytes, settings, tmp_path):
+    storage, object_id = make_object(settings, png_bytes, tmp_path)
+    body = client.get(f"/api/v1/objects/{object_id}/geometry/dimensions").json()
+    assert body["axes"]["X"] == pytest.approx(10.0)
+    assert body["mapping"] == {"length": "X", "width": "Y", "thickness": "Z"}
+
+
+def test_calibration_response_says_which_axis_each_length_used(client, png_bytes, settings, tmp_path):
+    storage, object_id = make_object(settings, png_bytes, tmp_path)
+    response = client.post(f"/api/v1/objects/{object_id}/geometry/calibration",
+                           json={"length_mm": 65.0, "width_mm": 26.0, "thickness_mm": 13.0})
+    assert response.status_code == 200
+    assert response.json()["mapping"] == {"length": "X", "width": "Y", "thickness": "Z"}
+
+
 def test_stl_needs_a_mesh(client, png_bytes):
     created = client.post("/api/v1/objects", data={"name": "无网格"},
                           files={"images": ("front.png", png_bytes, "image/png")})

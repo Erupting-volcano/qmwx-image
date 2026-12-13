@@ -296,5 +296,7 @@ class ReconstructionResult(ContractModel):
             "scale_status": self.scale.status,
             "model_status": model_status,
             "scale_reference": self.scale.scale_reference,
+            "mesh_vertices": self.mesh_vertices,
+            "mesh_faces": self.mesh_faces,
             "quality_notes": list(self.warnings),
         }

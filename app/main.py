@@ -14,6 +14,7 @@ from starlette.formparsers import MultiPartException
 
 from app.api.routes import BODY_LIMIT_MARKER, router
 from app.api.calibration_routes import router as calibration_router
+from app.api.geometry_routes import router as geometry_router
 from app.api.reconstruction_routes import router as reconstruction_router
 from app.config import PROJECT_ROOT, Settings
 from app.modules.base import BaseProcessor
@@ -112,6 +113,8 @@ def create_app(settings: Settings | None = None,
     application.add_middleware(UploadBodyLimitMiddleware, limit=settings.max_request_bytes)
     application.mount("/static", StaticFiles(directory=PROJECT_ROOT / "app" / "web"), name="static")
     application.include_router(router)
+    # Before the generic /geometry/{kind} download, otherwise "stl" is read as a kind.
+    application.include_router(geometry_router)
     application.include_router(reconstruction_router)
     application.include_router(calibration_router)
     @application.exception_handler(RequestValidationError)

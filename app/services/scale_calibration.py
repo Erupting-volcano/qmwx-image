@@ -154,6 +154,7 @@ class ScaleCalibrationService:
                 new_path = transaction.save_artifact("mesh", scaled, max_bytes=self.max_artifact_bytes)
                 staged_profile.geometry.mesh_path = new_path
                 staged_profile.geometry.scale_status = "calibrated"
+                staged_profile.geometry.scale_mm_per_unit = scale
                 staged_profile.geometry.scale_reference = self._reference(measured, note)
                 staged_profile.geometry.quality_notes = (
                     list(staged_profile.geometry.quality_notes)

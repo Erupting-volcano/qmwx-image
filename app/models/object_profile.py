@@ -57,6 +57,9 @@ class GeometryInfo(ContractModel):
     model_status: Literal["not_started", "pending", "partial", "ready", "failed"] = "not_started"
     mesh_role: Literal["unknown", "appearance", "engineering"] = "unknown"
     scale_reference: str | None = Field(default=None, min_length=1, max_length=500)
+    mesh_vertices: int | None = Field(default=None, ge=0)
+    mesh_faces: int | None = Field(default=None, ge=0)
+    scale_mm_per_unit: float | None = Field(default=None, gt=0)
     engineering_status: Literal["not_validated", "validated"] = "not_validated"
     verification_method: str | None = Field(default=None, min_length=1, max_length=500)
     quality_notes: list[str] = Field(default_factory=list)

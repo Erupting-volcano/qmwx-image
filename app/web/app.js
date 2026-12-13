@@ -15,6 +15,7 @@
     "recognition-config-note", "understanding-summary", "understanding-results",
     "reconstruction-summary", "start-reconstruction", "download-point-cloud", "reconstruction-status",
     "reconstruction-backend", "reconstruction-backend-field", "download-mesh",
+    "download-stl", "view-report",
     "calibration-form", "calibration-length", "calibration-width", "calibration-thickness",
     "calibrate-geometry", "calibration-status",
   ].map((id) => [id, document.getElementById(id)]));
@@ -657,6 +658,16 @@
     const mesh = elements["download-mesh"];
     mesh.hidden = !data.mesh_path;
     if (data.mesh_path) mesh.href = `${base}/mesh`;
+    const stl = elements["download-stl"];
+    if (stl) {
+      stl.hidden = !data.mesh_path;
+      if (data.mesh_path) stl.href = `${base}/stl`;
+    }
+    const report = elements["view-report"];
+    if (report) {
+      report.hidden = !data.mesh_path;
+      if (data.mesh_path) report.href = `${base}/report`;
+    }
     elements["calibration-form"].hidden = !data.mesh_path;
     if (data.scale_status === "calibrated") {
       elements["calibration-status"].textContent = `已校准：${data.scale_reference || ""}`;

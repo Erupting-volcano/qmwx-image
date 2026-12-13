@@ -107,7 +107,20 @@ async function setup(profile, enabled = true, configOverrides = {}) {
   nodes["object-name"].value = "DOM 分割验收";
   return {
     nodes, context,
-    add: (files) => nodes["image-input"].listeners.change({ target: { files } }),
+    // A real <input type=file> empties its FileList when value is reset, so the
+    // fake must behave the same way or this harness misses that class of bug.
+    add: (files) => {
+      const state = { files: Array.from(files), value: "" };
+      const target = {
+        get files() { return state.files; },
+        get value() { return state.value; },
+        set value(next) {
+          state.value = next;
+          if (next === "") state.files = [];
+        },
+      };
+      return nodes["image-input"].listeners.change({ target });
+    },
     async submit() {
       await nodes["upload-form"].listeners.submit({ preventDefault() {} });
       assert.equal(nodes["form-error"].textContent, "");

@@ -897,7 +897,7 @@
   }
 
   elements["image-input"].addEventListener("change", (event) => {
-    const files = event.target.files;
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
     return addManyFiles(files);
   });
@@ -905,7 +905,7 @@
     const input = viewInputs[view];
     if (!input) return;
     input.addEventListener("change", (event) => {
-      const files = event.target.files;
+      const files = Array.from(event.target.files || []);
       event.target.value = "";
       return addViewFiles(view, files);
     });

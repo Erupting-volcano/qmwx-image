@@ -154,8 +154,8 @@ async function main() {
     byClass(first, "remove-file").listeners.click();
     await app.add([file(302, "third.png")]);
     const entries = await app.submit();
-    assert.deepEqual(entries.filter((item) => item.name === "images").map((item) => item.value.size), [301, 302]);
-    assert.deepEqual(JSON.parse(entries.find((item) => item.name === "segmentation_boxes").value), [[0.2, 0.3, 0.8, 0.7], null]);
+    assert.deepEqual(entries.filter((item) => item.name === "images").map((item) => item.value.size), [302, 301]);
+    assert.deepEqual(JSON.parse(entries.find((item) => item.name === "segmentation_boxes").value), [null, [0.2, 0.3, 0.8, 0.7]]);
   } else if (scenario === "oriented_scaled_image") {
     const app = await setup(profile);
     await app.add([file()]);

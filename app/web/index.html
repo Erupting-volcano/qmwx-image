@@ -49,21 +49,19 @@
                 <p class="field-hint" id="name-hint">一个方便你之后查找的名字，最多 120 个字符。</p>
               </div>
 
-              <div class="photos-heading"><label for="image-input">物体照片（可选）</label><span id="selection-summary">尚未选择</span></div>
-              <div id="drop-zone" class="drop-zone">
-                <span class="upload-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-                <p class="drop-title">拖入照片，或点击选择</p>
-                <p id="drop-description" class="drop-description">JPEG、PNG、WebP · 单张最多 15 MiB</p>
-                <label class="file-picker" for="image-input">选择照片</label>
-                <input id="image-input" name="images" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple aria-describedby="upload-hint" />
+              <div class="photos-heading"><span>按视角上传物体照片</span><span id="selection-summary">尚未选择</span></div>
+              <p id="upload-hint" class="field-hint upload-hint">正图必填，至少再选一个其它视角。每个视角一张，最多 8 张；JPEG、PNG、WebP，单张最多 15 MiB。手机 HEIC / HEIF 需先转换。</p>
+              <div id="view-slots" class="view-slots">
+                <label class="view-slot" data-view="top"><input id="view-top" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>顶图</span></label>
+                <label class="view-slot" data-view="front"><input id="view-front" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>正图 <em>必填</em></span></label>
+                <label class="view-slot" data-view="left_front"><input id="view-left_front" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>左前 45°</span></label>
+                <label class="view-slot" data-view="right_front"><input id="view-right_front" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>右前 45°</span></label>
+                <label class="view-slot" data-view="left"><input id="view-left" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>左图</span></label>
+                <label class="view-slot" data-view="right"><input id="view-right" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>右图</span></label>
+                <label class="view-slot" data-view="back"><input id="view-back" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>背图</span></label>
+                <label class="view-slot" data-view="bottom"><input id="view-bottom" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" /><span>底图</span></label>
               </div>
-              <p id="upload-hint" class="field-hint upload-hint">最多 20 张，合计不超过 100 MiB。手机 HEIC / HEIF 照片需先转换为 JPEG、PNG 或 WebP。</p>
-              <div class="photos-heading"><label for="video-input">或者用视频扫一圈（可选）</label><span id="video-summary">未选择</span></div>
-              <div class="video-field">
-                <p class="field-hint">录一段 10–30 秒的视频，绕物体缓慢移动一圈。服务端按固定间隔自动抽帧。照片与视频可以同时提供，但至少要有一项，且总数量受上限约束。</p>
-                <label class="file-picker" for="video-input">选择视频</label>
-                <input id="video-input" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" />
-              </div>
+              <input id="image-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden />
               <p id="segmentation-config-note" class="segmentation-config-note">可选：选图后展开每张照片并框选目标。分割默认关闭，当前仅百度后端已实现；启用百度分割后照片会发送至百度云，可能产生调用费用。物体名称不会自动定位目标，未启用时仍可建立基础档案。</p>
               <p id="recognition-config-note" class="segmentation-config-note">物体理解默认关闭。启用后，照片及已校验的观察信息会发送至服务端配置的模型服务商，可能产生费用；材料仅为候选，不作为测量或用户确认结果。</p>
 

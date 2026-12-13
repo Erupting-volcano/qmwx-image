@@ -5,26 +5,32 @@
   const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
   const ALLOWED_EXTENSION = /\.(jpe?g|png|webp)$/i;
   const elements = Object.fromEntries([
-    "upload-form", "upload-fields", "object-name", "image-input", "drop-zone",
+    "upload-form", "upload-fields", "object-name", "image-input",
     "selection-summary", "file-list", "selection-actions", "clear-files", "form-error",
     "submit-button", "submit-label", "submit-arrow", "submit-spinner", "upload-status",
     "result-section", "result-status", "result-announcement", "profile-name", "profile-id",
     "profile-facts", "result-images", "missing-information", "warnings-section",
-    "warnings-list", "profile-json", "view-json", "download-json", "drop-description", "upload-hint",
+    "warnings-list", "profile-json", "view-json", "download-json", "upload-hint",
     "quality-summary", "quality-images", "segmentation-config-note", "segmentation-summary", "segmentation-images",
     "recognition-config-note", "understanding-summary", "understanding-results",
     "reconstruction-summary", "start-reconstruction", "download-point-cloud", "reconstruction-status",
     "reconstruction-backend", "reconstruction-backend-field", "download-mesh",
     "calibration-form", "calibration-length", "calibration-width", "calibration-thickness",
     "calibrate-geometry", "calibration-status",
-    "video-input", "video-summary",
   ].map((id) => [id, document.getElementById(id)]));
+
+  // Transmission order: front first, then the labels the cloud backend expects.
+  const VIEW_ORDER = ["front", "back", "left", "right", "top", "left_front", "right_front", "bottom"];
+  const VIEW_LABELS = {
+    front: "正图", left_front: "左前 45°", right_front: "右前 45°", left: "左图",
+    right: "右图", back: "背图", top: "顶图", bottom: "底图",
+  };
+  const viewInputs = Object.fromEntries(VIEW_ORDER.map((view) => [view, document.getElementById(`view-${view}`)]));
 
   let selectedFiles = [];
   let isBusy = false;
   let isReadingFiles = false;
   let fileSequence = 0;
-  let selectedVideo = null;
   let currentObjectId = null;
   let reconstructionEnabled = false;
   let reconstructionBackends = [];
@@ -57,7 +63,11 @@
       for (const [field, key] of [["max_files", "maxFiles"], ["max_image_bytes", "maxFileBytes"], ["max_total_bytes", "maxTotalBytes"], ["video_fps", "videoFps"], ["video_max_frames", "videoMaxFrames"], ["video_max_seconds", "videoMaxSeconds"]]) {
         if (Number.isSafeInteger(config[field]) && config[field] > 0) limits[key] = config[field];
       }
-      elements["drop-description"].textContent = `JPEG、PNG、WebP · 单张最多 ${formatLimit(limits.maxFileBytes)}`;
+      if (elements["upload-hint"]) {
+        elements["upload-hint"].textContent =
+          `正图必填，至少再选一个其它视角。每个视角一张，最多 ${limits.maxFiles} 张；` +
+          `JPEG、PNG、WebP，单张最多 ${formatLimit(limits.maxFileBytes)}。`;
+      }
       let hint = `最多 ${limits.maxFiles} 张，合计不超过 ${formatLimit(limits.maxTotalBytes)}。`;
       if (Number.isSafeInteger(config.max_image_pixels) && config.max_image_pixels > 0) {
         hint += `单张解码后不超过 ${new Intl.NumberFormat("zh-CN").format(config.max_image_pixels)} 像素。`;
@@ -216,7 +226,7 @@
         preview.alt = "";
       }
       const copy = createNode("div", "file-copy");
-      const name = createNode("span", "file-name", entry.file.name);
+      const name = createNode("span", "file-name", `${VIEW_LABELS[entry.view] || entry.view} · ${entry.file.name}`);
       name.title = entry.file.name;
       const dimensions = entry.width && entry.height
         ? `${entry.width} × ${entry.height} px`
@@ -232,12 +242,13 @@
         const nextEntry = selectedFiles[index + 1] || selectedFiles[index - 1];
         if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
         selectedFiles = selectedFiles.filter((file) => file.id !== entry.id);
+        if (viewInputs[entry.view]) viewInputs[entry.view].value = "";
         renderFiles();
         showError("");
         if (nextEntry) {
           document.getElementById(`remove-file-${nextEntry.id}`)?.focus();
-        } else {
-          elements["image-input"].focus();
+        } else if (viewInputs[entry.view]) {
+          viewInputs[entry.view].focus();
         }
       });
       item.append(preview, copy, remove, makeTargetSelector(entry));
@@ -248,6 +259,21 @@
       ? `${selectedFiles.length} / ${limits.maxFiles} 张 · ${formatBytes(totalBytes)}`
       : "尚未选择";
     elements["selection-actions"].hidden = selectedFiles.length === 0;
+  }
+
+  async function addManyFiles(fileList) {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+    const taken = new Set(selectedFiles.map((entry) => entry.view));
+    for (const file of incoming) {
+      const view = VIEW_ORDER.find((candidate) => !taken.has(candidate));
+      if (!view) {
+        showError("视角已满：最多 8 个视角。");
+        break;
+      }
+      taken.add(view);
+      await addViewFiles(view, [file]);
+    }
   }
 
   function inspectImage(file) {
@@ -278,63 +304,46 @@
     });
   }
 
-  async function addFiles(fileList) {
+  async function addViewFiles(view, fileList) {
     if (isBusy || isReadingFiles) return;
+    if (!VIEW_LABELS[view]) return;
     const incoming = Array.from(fileList || []);
-    if (!incoming.length) return;
+    const file = incoming[0];
+    if (!file) return;
     showError("");
-    const errors = [];
-    const candidates = [];
-    let totalBytes = selectedFiles.reduce((total, entry) => total + entry.file.size, 0);
-    for (const file of incoming) {
-      if (!ALLOWED_EXTENSION.test(file.name) || (file.type && !ALLOWED_TYPES.has(file.type))) {
-        errors.push(`“${file.name}”格式不支持。请选择 JPEG、PNG 或 WebP；HEIC / HEIF 请先转换格式。`);
-        continue;
-      }
-      if (file.size === 0) {
-        errors.push(`“${file.name}”是空文件，请重新选择。`);
-        continue;
-      }
-      if (file.size > limits.maxFileBytes) {
-        errors.push(`“${file.name}”超过单张 ${formatLimit(limits.maxFileBytes)} 的限制。`);
-        continue;
-      }
-      const exists = [...selectedFiles.map((entry) => entry.file), ...candidates].some(
-        (existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified,
-      );
-      if (exists) {
-        errors.push(`“${file.name}”已经选中，已跳过重复照片。`);
-        continue;
-      }
-      if (selectedFiles.length + candidates.length >= limits.maxFiles) {
-        errors.push(`最多可选择 ${limits.maxFiles} 张照片，多出的照片未添加。`);
-        break;
-      }
-      if (totalBytes + file.size > limits.maxTotalBytes) {
-        errors.push(`添加“${file.name}”将超过整批 ${formatLimit(limits.maxTotalBytes)} 的限制，未添加此照片。`);
-        continue;
-      }
-      candidates.push(file);
-      totalBytes += file.size;
+    if (!ALLOWED_EXTENSION.test(file.name) || (file.type && !ALLOWED_TYPES.has(file.type))) {
+      showError(`“${file.name}”格式不支持。请选择 JPEG、PNG 或 WebP；HEIC / HEIF 请先转换格式。`);
+      return;
     }
-    if (candidates.length) {
-      isReadingFiles = true;
-      setBusy(false);
-      elements["upload-status"].textContent = "正在读取照片预览…";
-      try {
-        const entries = await Promise.all(candidates.map(inspectImage));
-        selectedFiles.push(...entries);
-        renderFiles();
-      } catch {
-        errors.push("读取照片预览失败，请重新选择照片。");
-      } finally {
-        isReadingFiles = false;
-        setBusy(false);
-        elements["upload-status"].textContent = "";
-      }
+    if (file.size === 0) {
+      showError(`“${file.name}”是空文件，请重新选择。`);
+      return;
     }
-    showError([...new Set(errors)].join("\n"));
-    elements["image-input"].value = "";
+    if (file.size > limits.maxFileBytes) {
+      showError(`“${file.name}”超过单张 ${formatLimit(limits.maxFileBytes)} 的限制。`);
+      return;
+    }
+    const kept = selectedFiles.filter((entry) => entry.view !== view);
+    const totalBytes = kept.reduce((total, entry) => total + entry.file.size, 0) + file.size;
+    if (totalBytes > limits.maxTotalBytes) {
+      showError(`整批照片不能超过 ${formatLimit(limits.maxTotalBytes)}。`);
+      return;
+    }
+    isReadingFiles = true;
+    elements["upload-status"].textContent = "正在读取照片预览…";
+    try {
+      const entry = await inspectImage(file);
+      const replaced = selectedFiles.find((item) => item.view === view);
+      if (replaced?.objectUrl) URL.revokeObjectURL(replaced.objectUrl);
+      selectedFiles = [...kept, { ...entry, view }];
+      selectedFiles.sort((a, b) => VIEW_ORDER.indexOf(a.view) - VIEW_ORDER.indexOf(b.view));
+      renderFiles();
+    } catch {
+      showError("读取照片预览失败，请重新选择照片。");
+    } finally {
+      isReadingFiles = false;
+      elements["upload-status"].textContent = "";
+    }
   }
 
   function getErrorMessage(payload, httpStatus) {
@@ -852,11 +861,19 @@
     elements["profile-name"].focus({ preventScroll: true });
   }
 
-  elements["image-input"].addEventListener("change", (event) => addFiles(event.target.files));
-  elements["video-input"].addEventListener("change", (event) => {
-    const file = (event.target.files || [])[0] || null;
-    selectedVideo = file;
-    elements["video-summary"].textContent = file ? `${file.name} · ${formatBytes(file.size)}` : "未选择";
+  elements["image-input"].addEventListener("change", (event) => {
+    const files = event.target.files;
+    event.target.value = "";
+    return addManyFiles(files);
+  });
+  VIEW_ORDER.forEach((view) => {
+    const input = viewInputs[view];
+    if (!input) return;
+    input.addEventListener("change", (event) => {
+      const files = event.target.files;
+      event.target.value = "";
+      return addViewFiles(view, files);
+    });
   });
   elements["start-reconstruction"].addEventListener("click", startReconstruction);
   elements["calibration-form"]?.addEventListener("submit", calibrateGeometry);
@@ -864,34 +881,26 @@
     if (isBusy || isReadingFiles) return;
     selectedFiles.forEach((entry) => { if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl); });
     selectedFiles = [];
-    elements["image-input"].value = "";
+    VIEW_ORDER.forEach((view) => { if (viewInputs[view]) viewInputs[view].value = ""; });
     renderFiles();
     showError("");
-    elements["image-input"].focus();
+    viewInputs.front?.focus();
   });
 
-  let dragDepth = 0;
-  elements["drop-zone"].addEventListener("dragenter", (event) => {
-    event.preventDefault();
-    if (isBusy || isReadingFiles) return;
-    dragDepth += 1;
-    elements["drop-zone"].classList.add("is-dragging");
-  });
-  elements["drop-zone"].addEventListener("dragover", (event) => {
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = isBusy || isReadingFiles ? "none" : "copy";
-  });
-  elements["drop-zone"].addEventListener("dragleave", (event) => {
-    event.preventDefault();
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (!dragDepth) elements["drop-zone"].classList.remove("is-dragging");
-  });
-  elements["drop-zone"].addEventListener("drop", (event) => {
-    event.preventDefault();
-    dragDepth = 0;
-    elements["drop-zone"].classList.remove("is-dragging");
-    addFiles(event.dataTransfer?.files);
-  });
+  if (typeof document.querySelector === "function") {
+    VIEW_ORDER.forEach((view) => {
+      const label = document.querySelector(`.view-slot[data-view="${view}"]`);
+      if (!label || !viewInputs[view]) return;
+      label.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = isBusy || isReadingFiles ? "none" : "copy";
+      });
+      label.addEventListener("drop", (event) => {
+        event.preventDefault();
+        addViewFiles(view, event.dataTransfer?.files);
+      });
+    });
+  }
 
   elements["upload-form"].addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -909,8 +918,13 @@
       return;
     }
     if (!selectedFiles.length) {
-      showError("请至少选择一张 JPEG、PNG 或 WebP 照片。");
-      elements["image-input"].focus();
+      showError("请至少上传「正图」，再选一个其它视角。");
+      viewInputs.front?.focus();
+      return;
+    }
+    if (!selectedFiles.some((entry) => entry.view === "front")) {
+      showError("缺少「正图」：请上传物体正面照片。");
+      viewInputs.front?.focus();
       return;
     }
     if (selectedFiles.length && (selectedFiles.length > limits.maxFiles || selectedFiles.some((entry) => entry.file.size > limits.maxFileBytes) || selectedFiles.reduce((total, entry) => total + entry.file.size, 0) > limits.maxTotalBytes)) {
@@ -919,8 +933,12 @@
     }
     const formData = new FormData();
     formData.append("name", name);
-    selectedFiles.forEach((entry) => formData.append("images", entry.file, entry.file.name));
-    if (selectedVideo) formData.append("video", selectedVideo, selectedVideo.name);
+    // Fixed order: the archive keeps the views in this sequence, which is what
+    // the reconstruction backends read back as front/left/right/...
+    VIEW_ORDER.forEach((view) => {
+      const entry = selectedFiles.find((item) => item.view === view);
+      if (entry) formData.append("images", entry.file, `${view}-${entry.file.name}`);
+    });
     if (selectedFiles.some((entry) => entry.segmentationBox)) {
       formData.append("segmentation_boxes", JSON.stringify(selectedFiles.map((entry) => entry.segmentationBox)));
     }

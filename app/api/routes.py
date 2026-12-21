@@ -123,6 +123,35 @@ def _public_backends(request: Request) -> list[dict]:
             for backend in service.backends.values()]
 
 
+@router.get("/api/v1/objects")
+def list_objects(request: Request) -> dict:
+    """Every archive on disk, newest first; one unreadable file must not hide the rest."""
+    objects_dir = request.app.state.storage.data_dir / "objects"
+    items = []
+    if objects_dir.is_dir():
+        for path in objects_dir.glob("*/profile.json"):
+            try:
+                profile = ObjectProfile.model_validate_json(path.read_bytes())
+            except Exception:
+                logger.warning("Skipping unreadable profile %s", path, exc_info=True)
+                continue
+            geometry = profile.geometry
+            first = profile.images[0].asset_id if profile.images else None
+            items.append({
+                "object_id": str(profile.object_id),
+                "name": profile.name,
+                "created_at": profile.created_at.isoformat(),
+                "images": len(profile.images),
+                "thumbnail": (f"/api/v1/objects/{profile.object_id}/images/{first}/original"
+                              if first else None),
+                "model_status": geometry.model_status,
+                "scale_status": geometry.scale_status,
+                "mesh_faces": geometry.mesh_faces,
+            })
+    items.sort(key=lambda item: item["created_at"], reverse=True)
+    return {"objects": items}
+
+
 def _parse_segmentation_boxes(values: list, image_count: int) -> list[NormalizedBox | None]:
     if not values:
         return [None] * image_count

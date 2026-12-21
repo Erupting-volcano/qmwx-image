@@ -18,6 +18,7 @@
     "download-stl", "view-report",
     "calibration-form", "calibration-length", "calibration-width", "calibration-thickness",
     "calibrate-geometry", "calibration-status", "calibration-mapping",
+    "object-list-section", "object-list", "object-count",
   ].map((id) => [id, document.getElementById(id)]));
 
   // Transmission order: front first, then the labels the cloud backend expects.
@@ -820,6 +821,52 @@
     }
   }
 
+  const MODEL_STATUS_TEXT = {
+    not_started: "未建模", partial: "仅点云", ready: "有模型", failed: "建模失败",
+  };
+
+  async function loadObjectList() {
+    try {
+      const response = await fetch("/api/v1/objects", { headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const payload = await response.json();
+      const items = Array.isArray(payload?.objects) ? payload.objects : [];
+      const list = elements["object-list"];
+      list.replaceChildren();
+      items.forEach((item) => {
+        const row = createNode("li", "object-row");
+        const name = createNode("span", "object-row-name", item.name || "未命名");
+        const status = item.mesh_faces
+          ? `${Number(item.mesh_faces).toLocaleString()} 面`
+          : (MODEL_STATUS_TEXT[item.model_status] || item.model_status || "");
+        const meta = createNode("span", "object-row-meta",
+          `${item.images} 张图 · ${status} · ${item.scale_status === "calibrated" ? "已校准" : "未校准"}`);
+        const open = createNode("button", "text-button object-open", "打开");
+        open.type = "button";
+        open.addEventListener("click", async () => {
+          open.disabled = true;
+          try {
+            const detail = await fetch(`/api/v1/objects/${encodeURIComponent(item.object_id)}`,
+                                       { headers: { Accept: "application/json" } });
+            if (!detail.ok) return;
+            const profile = await detail.json();
+            renderResult({ object_id: item.object_id, profile });
+          } catch {
+            // Leave the list as it is; the row can be tried again.
+          } finally {
+            open.disabled = false;
+          }
+        });
+        row.append(name, meta, open);
+        list.append(row);
+      });
+      elements["object-count"].textContent = items.length ? `（${items.length}）` : "";
+      elements["object-list-section"].hidden = items.length === 0;
+    } catch {
+      // The page still works without the list.
+    }
+  }
+
   function renderResult(payload) {
     const profile = payload.profile;
     const objectId = payload.object_id;
@@ -988,6 +1035,7 @@
         throw new Error("服务返回的档案格式不完整，无法展示结果。请查看服务日志后重试。");
       }
       renderResult(payload);
+      loadObjectList();
       elements["upload-status"].textContent = "档案已保存。你可以下载 JSON，或继续创建下一份档案。";
     } catch (error) {
       showError(error instanceof TypeError ? "无法连接到服务，请检查网络或确认服务仍在运行，再重试。" : error.message || "建立档案失败，请稍后重试。");
@@ -997,4 +1045,5 @@
     }
   });
   loadLimits();
+  loadObjectList();
 })();

@@ -96,6 +96,7 @@ async function setup(profile, enabled = true, configOverrides = {}) {
     },
     fetch: async (url, options) => {
       if (url === "/api/v1/config") return { ok: true, json: async () => ({ segmentation_enabled: enabled, ...configOverrides }) };
+      if (url === "/api/v1/objects" && !options?.body) return { ok: true, json: async () => ({ objects: [] }) };
       submission = options.body;
       return { ok: true, status: 201, json: async () => ({ object_id: objectId, status: "completed_with_warnings", profile }) };
     },
